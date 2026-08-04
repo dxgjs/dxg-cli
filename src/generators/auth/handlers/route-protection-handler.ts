@@ -4,6 +4,7 @@ import { AuthHandler, type HandlerContext } from "./base";
 import { getFs } from "../../../utils/fs";
 import { recordOperation } from "../../../core/context/builder";
 import { PackageManagerService } from "../../../services/package-manager/package-manager-service";
+import type { PackageManager } from "../../../services/package-manager/types";
 import { resolveProxyFunctionName } from "../conventions";
 import { CliError } from "../../../core/errors";
 import { installDependencies } from "../../../installers/dependency-installer";
@@ -74,6 +75,9 @@ export class RouteProtectionHandler extends AuthHandler {
         await pmService.execute(["tsx", safeRelativePath], {
           cwd: this.ctx.rootPath,
           packageManager: this.ctx.packageManager.name,
+          // tsx was just installed as a devDependency above — run the local
+          // binary instead of a dlx/npx registry fetch.
+          local: true,
         });
         recordOperation(this.ctx, {
           type: "create",
@@ -179,18 +183,17 @@ export class RouteProtectionHandler extends AuthHandler {
   }
 
   /** Build the scanner command using the package-manager execute convention. */
-  private buildScannerCommand(relativePath: string, pm: string): string {
+  private buildScannerCommand(
+    relativePath: string,
+    pm: PackageManager,
+  ): string {
     const safeRel = this.assertSafeRelativePath(relativePath);
-    switch (pm) {
-      case "pnpm":
-        return `pnpm dlx tsx ${safeRel}`;
-      case "yarn":
-        return `yarn dlx tsx ${safeRel}`;
-      case "bun":
-        return `bunx tsx ${safeRel}`;
-      default:
-        return `npx tsx ${safeRel}`;
-    }
+    // tsx is installed as a project devDependency (see addRouteProtectionScripts),
+    // so the persisted script runs the local binary — pnpm exec / yarn / bunx /
+    // npx — rather than re-resolving it via dlx on every dev/build.
+    return new PackageManagerService()
+      .buildLocalExecuteArgs(["tsx", safeRel], pm)
+      .join(" ");
   }
 
   /**

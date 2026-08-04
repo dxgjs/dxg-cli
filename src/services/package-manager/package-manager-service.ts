@@ -116,7 +116,9 @@ export class PackageManagerService {
    */
   async execute(command: string[], options: ExecuteOptions): Promise<void> {
     const pm = options.packageManager ?? (await this.detect(options.cwd));
-    let args = this.buildExecuteArgs(command, pm);
+    let args = options.local
+      ? this.buildLocalExecuteArgs(command, pm)
+      : this.buildExecuteArgs(command, pm);
 
     // Insert --bun right after bunx for bun
     if (pm === "bun" && options.preferBun) {
@@ -274,5 +276,16 @@ export class PackageManagerService {
 
   public buildExecuteArgs(command: string[], pm: PackageManager): string[] {
     return new PackageManagerCommands(pm).execute(command);
+  }
+
+  /**
+   * Like buildExecuteArgs, but for a binary already installed in the
+   * project (resolves node_modules/.bin instead of a `dlx`/`npx` fetch).
+   */
+  public buildLocalExecuteArgs(
+    command: string[],
+    pm: PackageManager,
+  ): string[] {
+    return new PackageManagerCommands(pm).localExec(command);
   }
 }

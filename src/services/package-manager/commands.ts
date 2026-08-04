@@ -23,12 +23,42 @@ export class PackageManagerCommands {
     }
   }
 
+  /**
+   * Build a one-off runner command that resolves the package from the
+   * registry (or a cache) — pnpm dlx / yarn dlx / bunx / npx. Use this for
+   * tools that are NOT a project dependency (e.g. shadcn@latest, auth@latest).
+   */
   execute(command: string[]): string[] {
     switch (this.pm) {
       case "pnpm":
         return ["pnpm", "dlx", ...command];
       case "yarn":
         return ["yarn", "dlx", ...command];
+      case "bun":
+        return ["bunx", ...command];
+      default:
+        return ["npx", ...command];
+    }
+  }
+
+  /**
+   * Build a command that runs a binary ALREADY installed in the project's
+   * node_modules, without a registry round-trip. Use this for tools DXG has
+   * added as a dependency (e.g. the `tsx` it installs for route scanning),
+   * so the persisted script uses the pinned local version instead of
+   * re-resolving `dlx`/`npx` on every dev/build.
+   *
+   * pnpm/yarn need an explicit local runner (`dlx` never touches node_modules);
+   * `npx` and `bunx` already prefer a locally installed binary, so they are
+   * left as-is.
+   */
+  localExec(command: string[]): string[] {
+    switch (this.pm) {
+      case "pnpm":
+        return ["pnpm", "exec", ...command];
+      case "yarn":
+        // `yarn <bin>` runs the project-local binary in both v1 and berry.
+        return ["yarn", ...command];
       case "bun":
         return ["bunx", ...command];
       default:
