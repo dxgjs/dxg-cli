@@ -1,0 +1,118 @@
+// Project context types
+// The context is the central data structure passed through the entire pipeline
+
+import type { ValidatedDxgConfig } from "../../config/schema";
+
+/**
+ * Detected framework information
+ */
+export interface FrameworkInfo {
+  name: string;
+  version?: string;
+  configFiles: string[];
+  srcDir: string;
+  isTypeScript: boolean;
+  /** Next.js router type: "app" if app/ directory exists, "pages" if only pages/ exists */
+  router: "app" | "pages" | "unknown";
+}
+
+/**
+ * Package manager information
+ */
+export interface PackageManagerInfo {
+  name: "npm" | "pnpm" | "yarn" | "bun";
+}
+
+/**
+ * Complete project context built during the detection phase
+ */
+export interface ProjectContext {
+  /** Absolute path to the project root */
+  rootPath: string;
+
+  /** Merged and validated configuration */
+  config: ValidatedDxgConfig;
+
+  /** Detected framework (null if not detected yet) */
+  framework: FrameworkInfo | null;
+
+  /** Detected language configuration */
+  language: "typescript" | "javascript";
+
+  /** Detected package manager */
+  packageManager: PackageManagerInfo;
+
+  /** Installed dependencies from package.json */
+  dependencies: Record<string, string>;
+
+  /** Dev dependencies from package.json */
+  devDependencies: Record<string, string>;
+
+  /** Execution mode */
+  mode: "live" | "dry-run";
+
+  /** Accumulated operations for reporting */
+  operations: PipelineOperation[];
+
+  /**
+   * Name of the pipeline step currently executing, set by
+   * `core/pipeline/runner.ts` around each `step.execute()` call and
+   * cleared afterwards. `recordOperation` reads this to automatically
+   * tag every operation with the step that produced it (see
+   * `PipelineOperation.stepName`), without every generator needing to
+   * pass its own step name down manually.
+   *
+   * This is pipeline-runner bookkeeping, not part of the project
+   * snapshot — callers outside of `runner.ts` should not set it.
+   */
+  _currentStepName?: string;
+
+  /** Force overwrite mode */
+  force: boolean;
+
+  /** Suppress progress output */
+  silent: boolean;
+
+  /** Show detailed step-by-step narrative (gates StepReporter.note calls) */
+  verbose: boolean;
+
+  /** Automatically accept safe interactive prompts (CI-friendly). */
+  yes: boolean;
+}
+
+/**
+ * Represents a single operation performed during pipeline execution
+ *
+ * `create`     — the file did not exist before and was written for the
+ *                first time.
+ * `regenerate` — the file already existed and was fully rewritten under
+ *                `--force` (a deliberate, user-requested overwrite).
+ * `modify`     — the file already existed and was partially updated
+ *                (merge, or a targeted repair of a missing piece) without
+ *                `--force`.
+ * `install`    — a package was installed.
+ * `skip`       — nothing was done because the target was already in the
+ *                desired state, or the user declined an action.
+ * `error`      — a step failed.
+ *
+ * `create` vs `regenerate` vs `modify` is decided by whether the target
+ * existed on disk *before* the write — see `core/fs/write-tracked-file.ts`,
+ * the single place that should ever make this decision. Generators should
+ * not call `recordOperation` with these three types directly; go through
+ * `writeTrackedFile` instead so the distinction stays accurate everywhere.
+ */
+export interface PipelineOperation {
+  type: "create" | "regenerate" | "modify" | "install" | "skip" | "error";
+  description: string;
+  filePath?: string;
+  error?: Error;
+  /**
+   * Which pipeline step produced this operation (e.g. "install-auth",
+   * "install-database"). Filled in automatically by `recordOperation`
+   * from `context._currentStepName` — individual call sites don't set
+   * this themselves. Undefined for operations recorded outside of a
+   * pipeline step (rare; e.g. ad hoc component installs triggered
+   * directly from a CLI command action).
+   */
+  stepName?: string;
+}

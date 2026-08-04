@@ -1,0 +1,21 @@
+node_modules
+dist 
+*.tgz
+.vscode
+
+# Build artifacts
+*.tsbuildinfo
+*.map
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Test artifacts
+coverage/
+.nyc_output/
+
+# Editor
+*.swp
+*.swo
+*~
