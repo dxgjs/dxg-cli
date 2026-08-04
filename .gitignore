@@ -1,21 +1,50 @@
-node_modules
-dist 
-*.tgz
-.vscode
+# Dependencies
+node_modules/
 
-# Build artifacts
+# Build output
+dist/
 *.tsbuildinfo
 *.map
 
-# OS files
-Thumbs.db
-.DS_Store
+# Packaged tarballs (npm pack / publish artifacts)
+*.tgz
 
-# Test artifacts
+# Environment & secrets — never commit these. DXG generates .env files
+# for the projects it scaffolds; keep them out of this repo entirely.
+.env
+.env.*
+!.env.example
+
+# Local CLI state written into a working project during manual testing
+.dxg-migrations.json
+dxg.config.ts
+dxg.config.mjs
+
+# Test & coverage artifacts
 coverage/
 .nyc_output/
 
-# Editor
+# Caches
+.cache/
+.turbo/
+.eslintcache
+
+# Competing lockfiles — this project standardizes on pnpm
+package-lock.json
+yarn.lock
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Editors
+.vscode/
+.idea/
 *.swp
 *.swo
 *~
+
+# OS files
+.DS_Store
+Thumbs.db
