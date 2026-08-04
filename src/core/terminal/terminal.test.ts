@@ -68,6 +68,43 @@ describe("Terminal", () => {
 
     expect(stdout.map(stripAnsi)).toEqual(["  internal", "[object Object]"]);
   });
+
+  it("restores the previous configuration after a scoped override", async () => {
+    const stdout: string[] = [];
+    const terminal = new Terminal({
+      stdout: (message) => stdout.push(message),
+    });
+    terminal.configure({ verbose: true });
+
+    await terminal.withConfiguration({ silent: true }, () => {
+      // Suppressed inside the scope.
+      terminal.verbose("during");
+    });
+    // The outer verbose mode is back.
+    terminal.verbose("after");
+
+    expect(stdout.map(stripAnsi)).toEqual(["  after"]);
+  });
+
+  it("restores the previous configuration even when the scope throws", async () => {
+    const stdout: string[] = [];
+    const terminal = new Terminal({
+      stdout: (message) => stdout.push(message),
+    });
+    terminal.configure({ verbose: true });
+
+    await expect(
+      terminal.withConfiguration({ silent: true }, () => {
+        throw new Error("cancelled mid-scope");
+      }),
+    ).rejects.toThrow("cancelled mid-scope");
+
+    // A thrown scope (declined prompt, cancellation, crashed step) must not
+    // leak its silencing into the outer command's output mode.
+    terminal.verbose("after throw");
+
+    expect(stdout.map(stripAnsi)).toEqual(["  after throw"]);
+  });
 });
 
 describe("displayPath", () => {

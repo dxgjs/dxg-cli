@@ -162,6 +162,14 @@ async function clearBlockingPrismaDir(
   }
 
   if (!context.force && !context.yes) {
+    if (context.noInteractive) {
+      throw new CliError(
+        "Cannot initialize Prisma: prisma/ directory already exists and contains files.\n" +
+          "  Run with --force to back it up automatically and reinitialize.",
+        { code: "PRISMA_INIT_BLOCKED" },
+      );
+    }
+
     // Always visible, not gated by --verbose: an interactive question
     // follows immediately, so the context for it must be visible too —
     // same convention as core/merge/prompt.ts.
@@ -182,6 +190,7 @@ async function clearBlockingPrismaDir(
       throw new CliError(
         "Cannot initialize Prisma: prisma/ directory already exists.\n" +
           "  Run with --force to backup automatically and reinitialize.",
+        { code: "PRISMA_INIT_BLOCKED" },
       );
     }
   }

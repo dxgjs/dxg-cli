@@ -1,0 +1,140 @@
+import { describe, expect, it, afterEach } from "vitest";
+import { access } from "node:fs/promises";
+import path from "node:path";
+import { runCli, scaffoldNextProject, type RunResult } from "./helpers";
+
+function output(r: RunResult): string {
+  return `${r.stdout}\n${r.stderr}`;
+}
+
+async function exists(p: string): Promise<boolean> {
+  try {
+    await access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("CLI commands on a temp Next.js project", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    await Promise.all(cleanups.splice(0).map((fn) => fn()));
+  });
+
+  async function project(): Promise<string> {
+    const { dir, cleanup } = await scaffoldNextProject();
+    cleanups.push(cleanup);
+    return dir;
+  }
+
+  it("previews init without writing the config file (--dry-run)", async () => {
+    const dir = await project();
+    const result = await runCli(["init", "--dry-run"], dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(output(result)).toMatch(/preview/i);
+    expect(await exists(path.join(dir, "dxg.config.ts"))).toBe(false);
+  });
+
+  it("initializes the config file (live)", async () => {
+    const dir = await project();
+    const result = await runCli(["init"], dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(await exists(path.join(dir, "dxg.config.ts"))).toBe(true);
+  });
+
+  it("runs doctor quietly and succeeds (--silent)", async () => {
+    const dir = await project();
+    const result = await runCli(["doctor", "--silent"], dir);
+
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("runs migrate to completion without hanging on a fresh project", async () => {
+    const dir = await project();
+    // The built-in migration is "pending" (never recorded) but "not needed"
+    // (no Prisma here), so it is skipped without a prompt — the command must
+    // still terminate cleanly rather than block waiting on input.
+    const result = await runCli(["migrate"], dir);
+
+    expect(result.exitCode).toBe(0);
+    expect(output(result)).toMatch(/migration/i);
+  });
+
+  it("previews an add without installing anything (--dry-run)", async () => {
+    const dir = await project();
+    const result = await runCli(["add", "tailwind", "--dry-run"], dir);
+
+    expect(result.exitCode).toBe(0);
+    // Dry-run must never touch the network or node_modules.
+    expect(await exists(path.join(dir, "node_modules"))).toBe(false);
+  });
+
+  it("fails fast under --no-interactive when a decision is required", async () => {
+    const dir = await project();
+    // add auth needs a database; with no DB and --no-interactive there is
+    // no answer to assume, so it must error before any install runs.
+    const result = await runCli(["add", "auth", "--no-interactive"], dir);
+
+    expect(result.exitCode).toBe(1);
+    expect(output(result)).toMatch(/database/i);
+    // The stable, machine-readable code is surfaced for scripts/CI.
+    expect(output(result)).toContain("[DEPENDENCY_REQUIRED]");
+    // Proof it bailed before the installer: nothing was fetched.
+    expect(await exists(path.join(dir, "node_modules"))).toBe(false);
+  });
+
+  it("rejects invalid shadcn component names", async () => {
+    const dir = await project();
+    const result = await runCli(
+      ["add", "ui", "--components", "Button!", "--dry-run"],
+      dir,
+    );
+
+    expect(result.exitCode).toBe(1);
+    expect(output(result)).toMatch(/invalid component name/i);
+    expect(output(result)).toContain("[INVALID_ARGUMENT]");
+  });
+
+  it("emits a single parseable JSON envelope on success (--json)", async () => {
+    const dir = await project();
+    const result = await runCli(["init", "--json"], dir);
+
+    expect(result.exitCode).toBe(0);
+    // stdout must be pure JSON — no spinners, banners, or log lines.
+    const parsed = JSON.parse(result.stdout);
+    expect(parsed.dxg).toBe(1);
+    expect(parsed.command).toBe("init");
+    expect(parsed.ok).toBe(true);
+    expect(parsed.error).toBeNull();
+    expect(Array.isArray(parsed.operations)).toBe(true);
+  });
+
+  it("emits a JSON error envelope with the stable code on failure (--json)", async () => {
+    const dir = await project();
+    const result = await runCli(["add", "auth", "--json"], dir);
+
+    expect(result.exitCode).toBe(1);
+    const parsed = JSON.parse(result.stdout);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.error.code).toBe("DEPENDENCY_REQUIRED");
+    expect(parsed.error.kind).toBe("user");
+    // --json implies non-interactive, so it bails before any install.
+    expect(await exists(path.join(dir, "node_modules"))).toBe(false);
+  });
+});
+
+describe("CLI preconditions", () => {
+  it("fails cleanly outside a supported framework", async () => {
+    // os.tmpdir() itself has no package.json / next config — not a project.
+    const os = await import("node:os");
+    const result = await runCli(["add", "auth"], os.tmpdir());
+
+    expect(result.exitCode).not.toBe(0);
+    expect(output(result)).toMatch(/framework/i);
+    expect(output(result)).toContain("[FRAMEWORK_NOT_DETECTED]");
+  });
+});

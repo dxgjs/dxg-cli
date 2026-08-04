@@ -10,6 +10,7 @@ import type {
 } from "./types";
 import { PackageManagerCommands } from "./commands";
 import { terminal } from "../../core/terminal";
+import { CliError } from "../../core/errors";
 
 export class PackageManagerService {
   /**
@@ -215,8 +216,13 @@ export class PackageManagerService {
    * With stdio: "pipe", execa attaches captured output to the thrown
    * error — we surface the last lines of stderr instead of losing them,
    * since the raw stream was never printed to the terminal.
+   *
+   * Returned as a CliError (kind: environment) so the top-level handler
+   * frames it as an expected external failure with a stable code rather
+   * than an internal bug. Any secrets in the captured output are redacted
+   * at the terminal boundary before display.
    */
-  private wrapExecError(args: string[], error: unknown): Error {
+  private wrapExecError(args: string[], error: unknown): CliError {
     const message = error instanceof Error ? error.message : String(error);
     const stderr =
       error && typeof error === "object" && "stderr" in error
@@ -239,16 +245,15 @@ export class PackageManagerService {
     // "Command failed: X - Command failed with exit code 1: X". Only add
     // our own prefix when the underlying error doesn't already describe
     // itself this way (e.g. a non-execa error).
-    if (/^command failed/i.test(message)) {
-      return new Error(`${message}${detail}`, { cause: error });
-    }
+    const reason = /^command failed/i.test(message)
+      ? `${message}${detail}`
+      : `Command failed: ${args.join(" ")} - ${message}${detail}`;
 
-    return new Error(
-      `Command failed: ${args.join(" ")} - ${message}${detail}`,
-      {
-        cause: error,
-      },
-    );
+    return new CliError(reason, {
+      code: "PACKAGE_MANAGER_FAILED",
+      kind: "environment",
+      cause: error,
+    });
   }
 
   // ═══════════════════════════════════════════════════════

@@ -9,6 +9,7 @@ pnpm changeset
 Select `patch`, `minor`, or `major` and describe the change. Commit the created
 Markdown file with the feature or fix.
 
-The package is now named `@dxgjs/cli` and is configured as a public scoped
-package. Publishing remains deliberately absent from the current workflow until
-npm Trusted Publishing is configured for the `dxgjs/dxg-cli` repository.
+The package is named `@dxgjs/cli` and is configured as a public scoped package.
+Publishing runs through npm Trusted Publishing (OIDC) from the release workflow;
+see [`docs/RELEASING.md`](../docs/RELEASING.md) for the one-time bootstrap and
+the prerelease channel.

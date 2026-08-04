@@ -18,7 +18,9 @@ pnpm build
 - Keep normal output short and actionable.
 - Use `terminal` or `StepReporter`; do not add direct `console.*`, `ora`, or
   `picocolors` calls in application modules.
-- Preserve `--dry-run`, `--silent`, `--verbose`, `--debug`, and `--yes`.
+- Preserve `--dry-run`, `--silent`, `--verbose`, `--debug`, `--yes`,
+  `--no-interactive`, and `--json`.
+- Keep the `--json` envelope and error `code`s stable; grow them additively.
 - Never print secrets, raw external stderr, or absolute user paths by default.
 - Errors should explain what failed, why, and how the user can recover.
 - Interactive behavior must have a safe non-interactive path for CI.

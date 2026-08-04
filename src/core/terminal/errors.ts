@@ -1,8 +1,12 @@
+import { redact } from "./redact";
+
 export interface TerminalErrorDetails {
   title: string;
   reason?: string;
   fix?: string | string[];
   cause?: unknown;
+  /** Stable machine-readable error code, rendered next to the title. */
+  code?: string;
 }
 
 export interface FormattedTerminalError {
@@ -10,6 +14,7 @@ export interface FormattedTerminalError {
   reason: string;
   fixes: string[];
   debug: unknown;
+  code?: string;
 }
 
 function errorMessage(error: unknown): string {
@@ -38,6 +43,7 @@ export function formatTerminalError(
     reason?: unknown;
     fix?: unknown;
     cause?: unknown;
+    code?: unknown;
   } | null;
   const reason =
     details?.reason ??
@@ -49,11 +55,18 @@ export function formatTerminalError(
     : typeof rawFix === "string"
       ? [rawFix]
       : [];
+  const code =
+    details?.code ??
+    (typeof candidate?.code === "string" ? candidate.code : undefined);
 
+  // Redaction happens here, at the single boundary every error is
+  // rendered through: reason/fix/debug are the fields most likely to
+  // carry captured process output, stack traces, or env values.
   return {
     title: details?.title ?? "Command failed",
-    reason,
-    fixes,
-    debug: debugMessage(details?.cause ?? candidate?.cause ?? error),
+    reason: redact(reason),
+    fixes: fixes.map((fix) => redact(fix)),
+    debug: redact(debugMessage(details?.cause ?? candidate?.cause ?? error)),
+    code,
   };
 }

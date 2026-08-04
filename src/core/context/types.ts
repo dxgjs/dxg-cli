@@ -78,6 +78,15 @@ export interface ProjectContext {
 
   /** Automatically accept safe interactive prompts (CI-friendly). */
   yes: boolean;
+
+  /**
+   * Never prompt. When a decision genuinely requires the user and no
+   * `--yes`/`--force` resolves it, fail with a clear error instead of
+   * asking. Complements `--yes` (which answers prompts affirmatively);
+   * this one refuses to assume any answer. Intended for CI and scripts
+   * where a hanging prompt would stall the pipeline.
+   */
+  noInteractive: boolean;
 }
 
 /**

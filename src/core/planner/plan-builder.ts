@@ -130,7 +130,9 @@ function buildAuthPlan(
         }
 
         if (!shouldSetup) {
-          throw new CliError("Skipping. Run `dxg add database` later.");
+          throw new CliError("Skipping. Run `dxg add database` later.", {
+            code: "OPERATION_ABORTED",
+          });
         }
 
         willSetUpDatabase = true;
@@ -141,6 +143,7 @@ function buildAuthPlan(
       // any install happens.
       throw new CliError(
         "Better Auth requires a database. Run `dxg add database` first, or use --force.",
+        { code: "DEPENDENCY_REQUIRED" },
       );
     },
   });

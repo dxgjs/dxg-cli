@@ -1,33 +1,58 @@
-name: Release preparation
+name: Release
 
+# One workflow drives the whole release:
+#   1. A push to main with unconsumed changesets opens/updates a
+#      "chore: prepare release" PR that bumps the version and CHANGELOG.
+#   2. Merging that PR (still a push to main, but now with no changesets
+#      left) makes the same job run `release:publish`, which publishes to
+#      npm and pushes the git tag.
 on:
   push:
     branches: [main]
 
+# Never let two release runs publish at once.
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
 permissions:
-  contents: write
-  pull-requests: write
+  contents: write # version commit + git tags
+  pull-requests: write # open/update the version PR
+  id-token: write # OIDC token for npm trusted publishing
 
 jobs:
-  version:
-    name: Prepare version PR (publishing not yet configured)
+  release:
+    name: Version or publish
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs the OIDC-aware npm client (>= 11.5.1);
+      # setup-node still ships an older one. No NPM_TOKEN is used — the
+      # id-token above authenticates the publish, and npm attaches a
+      # provenance attestation automatically.
+      - name: Use an OIDC-capable npm
+        run: npm install -g npm@latest
+
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - uses: changesets/action@v1
+      - run: pnpm test:cli
+
+      - name: Create version PR or publish
+        uses: changesets/action@v1
         with:
           version: pnpm version-packages
+          publish: pnpm release:publish
           title: "chore: prepare release"
           commit: "chore: prepare release"
         env:

@@ -18,6 +18,8 @@ describe("CLI contract", () => {
     expect(help).toContain("--silent");
     expect(help).toContain("--debug");
     expect(help).toContain("--yes");
-    expect(version.trim()).toBe("0.1.1");
+    expect(help).toContain("--no-interactive");
+    expect(help).toContain("--json");
+    expect(version.trim()).toBe("0.1.0");
   });
 });

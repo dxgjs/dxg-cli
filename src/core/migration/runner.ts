@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 // Migration runner — uses merge engine
 
 import path from "node:path";
@@ -13,7 +11,7 @@ import { mergeTS, mergePrisma, applyPatches, showDiff } from "../merge";
 import { extractBlocks } from "../merge/extractor";
 import { parsePrismaBlocks } from "../merge/prisma/parser";
 import { getFs } from "../../utils/fs";
-import { UserCancelledError } from "../errors";
+import { CliError, UserCancelledError } from "../errors";
 import type { Migration, MigrationResult } from "./types";
 
 export async function runMigrations(
@@ -104,15 +102,23 @@ async function promptMigration(
   if (context.force) return "merge";
   if (context.yes) return "merge";
 
-  const options = [
+  if (context.noInteractive) {
+    throw new CliError(
+      `Migration "${migration.description}" needs confirmation.\n` +
+        "  Re-run with --yes to apply pending migrations automatically.",
+      { code: "CONFIRMATION_REQUIRED" },
+    );
+  }
+
+  const options: { value: "merge" | "skip" | "diff"; label: string }[] = [
     { value: "merge", label: "Apply migration" },
     { value: "skip", label: "Skip" },
     { value: "diff", label: "Show changes" },
   ];
 
-  const result = await select({
+  const result = await select<"merge" | "skip" | "diff">({
     message: `Apply "${migration.description}"?`,
-    options: options as any,
+    options,
   });
 
   if (isCancel(result)) throw new UserCancelledError();
@@ -122,7 +128,7 @@ async function promptMigration(
     return promptMigration(migration, context);
   }
 
-  return result as "merge" | "skip";
+  return result;
 }
 
 async function showMigrationDiff(

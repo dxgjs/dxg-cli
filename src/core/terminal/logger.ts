@@ -39,6 +39,26 @@ export class Terminal {
     };
   }
 
+  /**
+   * Run `fn` with a scoped configuration, restoring the previous settings
+   * afterwards — even if `fn` throws (a declined prompt, a cancellation,
+   * a crashed step). This is the exception-safe replacement for the
+   * configure()/…/configure() dance: no caller has to remember to undo
+   * its own override on every early-return or error path.
+   */
+  async withConfiguration<T>(
+    options: TerminalOptions,
+    fn: () => T | Promise<T>,
+  ): Promise<T> {
+    const previous = { ...this.options };
+    this.configure(options);
+    try {
+      return await fn();
+    } finally {
+      this.options = previous;
+    }
+  }
+
   reset(): void {
     this.options = { silent: false, verbose: false, debug: false };
   }
@@ -73,7 +93,10 @@ export class Terminal {
     if (this.options.silent) return;
     const formatted = formatTerminalError(error, details);
 
-    this.writer.stderr(pc.red(`${terminalSymbols.error} ${formatted.title}`));
+    const heading = formatted.code
+      ? `${formatted.title} [${formatted.code}]`
+      : formatted.title;
+    this.writer.stderr(pc.red(`${terminalSymbols.error} ${heading}`));
     this.writer.stderr("");
     this.writer.stderr(pc.bold("Reason:"));
     this.writer.stderr(indent(formatted.reason));

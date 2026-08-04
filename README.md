@@ -110,6 +110,8 @@ and dashes.
 | `--debug` | Show internal diagnostics and stack traces. Opt in explicitly. |
 | `--yes` | Accept safe prompts automatically for CI/non-interactive use. |
 | `--force` | Explicitly allow destructive overwrite/regeneration operations. |
+| `--no-interactive` | Never prompt; fail instead of asking. Implied under CI. |
+| `--json` | Emit a single machine-readable JSON result to stdout (implies `--no-interactive`). |
 
 DXG follows the principles of [clig.dev](https://clig.dev/): normal output is
 short and actionable, progress is shown only when useful, and diagnostics are
@@ -130,6 +132,36 @@ dxg add auth --yes
 If a command fails, DXG returns a non-zero exit code. In normal mode, errors
 explain **what** failed, **why**, and **how to fix it**. Use `--debug` when
 reporting a problem. Do not share logs containing credentials or tokens.
+
+### Machine-readable output
+
+Use `--json` to consume results from a script or CI job. It implies
+`--no-interactive` and prints a single versioned envelope to stdout:
+
+```bash
+dxg add database --json
+```
+
+```json
+{
+  "dxg": 1,
+  "command": "add database",
+  "ok": true,
+  "mode": "live",
+  "version": "0.1.0",
+  "operations": [
+    { "type": "install", "description": "Install Prisma" }
+  ],
+  "error": null
+}
+```
+
+On failure, `ok` is `false` and `error` (otherwise `null`) carries a stable
+`code`, a `kind` (`user`, `environment`, or `bug`), a `message`, and a `fix`
+array. The leading `dxg` field is the envelope schema version — grown additively,
+never repurposed. Branch on `error.code` rather than parsing messages; the codes
+are part of the CLI contract. Secrets and absolute paths are redacted from every
+field.
 
 ## Configuration
 

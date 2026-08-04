@@ -1,6 +1,6 @@
 {
   "name": "@dxgjs/cli",
-  "version": "0.1.1",
+  "version": "0.1.0",
   "description": "DXG Developer Experience Generator - Framework-aware project automation CLI",
   "private": false,
   "repository": {
@@ -45,6 +45,7 @@
     "changeset": "changeset",
     "version-packages": "changeset version",
     "release:check": "pnpm check && pnpm test:cli && npm pack --dry-run",
+    "release:publish": "changeset publish",
     "prepublishOnly": "pnpm check && pnpm build"
   },
   "engines": {
@@ -71,6 +72,7 @@
     "@changesets/cli": "^2.31.1",
     "@eslint/js": "^10.0.1",
     "@types/fs-extra": "^11.0.4",
+    "@types/node": "^26.1.2",
     "eslint": "^10.5.0",
     "tsup": "^8.5.1",
     "typescript": "^6.0.3",

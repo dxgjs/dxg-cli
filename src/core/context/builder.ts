@@ -12,6 +12,7 @@ export interface ContextBuilderOptions {
   silent?: boolean;
   verbose?: boolean;
   yes?: boolean;
+  noInteractive?: boolean;
 }
 
 /**
@@ -39,6 +40,7 @@ export function createBaseContext(
     silent: options.silent ?? false,
     verbose: options.verbose ?? false,
     yes: options.yes ?? false,
+    noInteractive: options.noInteractive ?? false,
     operations: [],
   };
 }

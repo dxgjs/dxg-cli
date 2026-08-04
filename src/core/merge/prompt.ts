@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 // Merge prompt
 // User interaction for conflict resolution via @clack/prompts
 
@@ -7,7 +5,7 @@ import { select, isCancel } from "@clack/prompts";
 import type { ProjectContext } from "../context/types";
 import type { MergeDiff, MergeAction, MergePolicy } from "./types";
 import { showDiff } from "./diff";
-import { UserCancelledError } from "../errors";
+import { CliError, UserCancelledError } from "../errors";
 import { displayPath } from "../terminal";
 import { terminal } from "../terminal";
 
@@ -29,6 +27,14 @@ export async function promptMerge(
 
   if (existingContent !== undefined && existingContent.trim().length === 0) {
     return "replace";
+  }
+
+  if (context.noInteractive) {
+    throw new CliError(
+      `${displayPath(filePath)} already exists and differs from the template.\n` +
+        "  Re-run with --yes to merge automatically, or --force to replace it.",
+      { code: "CONFIRMATION_REQUIRED" },
+    );
   }
 
   const hasMissing = diff.missing.length > 0;
@@ -57,25 +63,28 @@ export async function promptMerge(
     return "keep";
   }
 
-  const options = [
-    {
-      value: "merge",
-      label: "Merge (add missing parts only)",
-      hint: hasMissing || hasEnriched ? "recommended" : undefined,
-    },
-    ...(policy.allowReplace
-      ? [{ value: "replace", label: "Replace entirely" } as any]
-      : []),
-    { value: "keep", label: "Keep existing" },
-  ];
+  const options: { value: MergeAction | "diff"; label: string; hint?: string }[] =
+    [
+      {
+        value: "merge",
+        label: "Merge (add missing parts only)",
+        hint: hasMissing || hasEnriched ? "recommended" : undefined,
+      },
+    ];
 
-  if (policy.allowDiff && templateContent && existingContent) {
-    options.push({ value: "diff", label: "Show differences" } as any);
+  if (policy.allowReplace) {
+    options.push({ value: "replace", label: "Replace entirely" });
   }
 
-  const result = await select({
+  options.push({ value: "keep", label: "Keep existing" });
+
+  if (policy.allowDiff && templateContent && existingContent) {
+    options.push({ value: "diff", label: "Show differences" });
+  }
+
+  const result = await select<MergeAction | "diff">({
     message: "What would you like to do?",
-    options: options as any,
+    options,
   });
 
   if (isCancel(result)) {

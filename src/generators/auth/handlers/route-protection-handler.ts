@@ -206,6 +206,7 @@ export class RouteProtectionHandler extends AuthHandler {
     ) {
       throw new CliError(
         `Refusing to execute script outside the project root: "${relativePath}"`,
+        { code: "UNSAFE_PATH" },
       );
     }
     return relativePath;

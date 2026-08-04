@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 // DXG CLI entry point
 // Subcommand architecture: dxg add <feature>
 
@@ -13,18 +12,29 @@ import { LanguageDetector } from "../detectors/language-detector";
 import { PackageManagerService } from "../services/package-manager/package-manager-service";
 import type { Pipeline } from "../core/pipeline/types";
 import type { ProjectContext } from "../core/context/types";
-import type { ORMProvider } from "../generators/database/types";
+import type {
+  DatabaseProvider,
+  ORMProvider,
+} from "../generators/database/types";
 import {
   CliError,
   PreconditionError,
   UserCancelledError,
 } from "../core/errors";
 import { terminal, isDebugEnabled } from "../core/terminal";
+import { buildJsonEnvelope, serializeEnvelope } from "./json-output";
 
 declare const __DXG_VERSION__: string;
 
 // Module-level context
 let sharedContext: ProjectContext | null = null;
+
+// --json mode: when on, stdout must carry exactly one JSON envelope, so
+// all human output is silenced and the outcome is emitted at the end
+// (postAction on success, the global catch on failure). `commandPath` is
+// captured in preAction for the envelope's `command` field.
+let jsonMode = false;
+let commandPath = "";
 
 function setContext(ctx: ProjectContext): void {
   sharedContext = ctx;
@@ -54,12 +64,26 @@ program
   .option("--debug", "Show internal diagnostics and stack traces")
   .option("--force", "Force overwrite of existing files")
   .option("--yes", "Accept safe prompts automatically (non-interactive)")
-  .hook("preAction", async (thisCommand) => {
+  .option(
+    "--no-interactive",
+    "Never prompt; fail if a decision needs input (CI-friendly)",
+  )
+  .option(
+    "--json",
+    "Emit a single machine-readable JSON result to stdout (implies non-interactive)",
+  )
+  .hook("preAction", async (thisCommand, actionCommand) => {
     const options = thisCommand.opts();
     const debug = options.debug ?? isDebugEnabled();
+    jsonMode = options.json === true;
+    commandPath = resolveCommandPath(actionCommand);
+
+    // In --json mode all human output is suppressed so stdout stays a
+    // clean single JSON envelope; the outcome is emitted at the end.
+    const silent = (options.silent ?? false) || jsonMode;
 
     terminal.configure({
-      silent: options.silent ?? false,
+      silent,
       verbose: options.verbose ?? false,
       debug,
     });
@@ -70,10 +94,25 @@ program
       config,
       mode: options.dryRun ? "dry-run" : "live",
       force: options.force ?? false,
-      silent: options.silent ?? false,
+      silent,
       verbose: (options.verbose ?? false) || debug,
       yes: options.yes ?? false,
+      // Commander negates `--no-interactive` into `interactive: false`
+      // (absent → defaults to true). Normalize to our positive flag.
+      // --json also implies non-interactive: a prompt would corrupt the
+      // JSON stream and block a non-TTY consumer forever.
+      noInteractive: options.interactive === false || jsonMode,
     });
+
+    // The command's real output mode (verbose here includes --debug,
+    // unlike the pre-config above). Set it before detection so that
+    // withConfiguration restores to exactly this afterwards.
+    terminal.configure({
+      silent: context.silent,
+      verbose: context.verbose,
+      debug,
+    });
+
     const detectionPipeline = createDetectionPipeline();
     // These 4 steps (read package.json, detect package manager/language/
     // framework) are internal bookkeeping that runs before every single
@@ -81,21 +120,50 @@ program
     // watching them tick by on every invocation. Only show their spinner
     // lines under --verbose; --silent still overrides in either case.
     // The command's own pipeline (the actual work being requested) is
-    // untouched and keeps its normal spinner behavior.
-    await runPipeline(detectionPipeline, context, {
-      silent: options.silent ?? !context.verbose,
-    });
-
-    // Detection may intentionally suppress its internal steps. Restore the
-    // command's real output mode before handing control to the action.
-    terminal.configure({
-      silent: context.silent,
-      verbose: context.verbose,
-      debug,
-    });
+    // untouched and keeps its normal spinner behavior. withConfiguration
+    // guarantees the command's real mode is restored even if detection
+    // throws (e.g. an unreadable package.json).
+    const detectionSilent = options.silent ?? !context.verbose;
+    await terminal.withConfiguration(
+      { silent: detectionSilent, verbose: context.verbose, debug },
+      () =>
+        runPipeline(detectionPipeline, context, { silent: detectionSilent }),
+    );
 
     setContext(context);
+  })
+  .hook("postAction", () => {
+    // Success path: the command's action ran to completion. In --json
+    // mode emit the outcome envelope now (the failure path is handled by
+    // the global catch below). A no-op when --json is off.
+    if (!jsonMode) return;
+    emitJsonEnvelope(sharedContext, undefined);
   });
+
+/** Resolve the full command path (e.g. "add auth") for the JSON envelope. */
+function resolveCommandPath(command: Command): string {
+  const names: string[] = [];
+  let current: Command | null = command;
+  while (current && current.name() !== "dxg") {
+    names.unshift(current.name());
+    current = current.parent;
+  }
+  return names.join(" ");
+}
+
+/** Print the single JSON envelope to stdout, bypassing the silenced terminal. */
+function emitJsonEnvelope(
+  context: ProjectContext | null,
+  error: unknown,
+): void {
+  const envelope = buildJsonEnvelope({
+    command: commandPath,
+    version: __DXG_VERSION__,
+    context,
+    ...(error === undefined ? {} : { error }),
+  });
+  process.stdout.write(`${serializeEnvelope(envelope)}\n`);
+}
 
 // ─── Init ────────────────────────────────────────────────
 program
@@ -281,8 +349,8 @@ add
             await import("../generators/database/database-generator");
           const gen = new DatabaseGenerator();
           await gen.generate(c, reporter, {
-            orm: options.orm as ORMProvider,
-            provider: options.provider as any,
+            orm: parseOrm(options.orm),
+            provider: parseProvider(options.provider),
             seed: options.seed === true,
           });
         };
@@ -380,6 +448,7 @@ add
         throw new CliError(
           `Invalid component name(s): ${invalid.join(", ")}\n` +
             "  Component names may only contain lowercase letters, digits and dashes.",
+          { code: "INVALID_ARGUMENT" },
         );
       }
       const components = [...new Set(raw)];
@@ -496,10 +565,14 @@ function requireFramework(
   framework: NonNullable<ProjectContext["framework"]>;
 } {
   if (!ctx.framework) {
-    throw new PreconditionError("No supported framework was detected", [
-      "Run this command from a Next.js project directory",
-      "Make sure next is listed in package.json dependencies",
-    ]);
+    throw new PreconditionError(
+      "No supported framework was detected",
+      [
+        "Run this command from a Next.js project directory",
+        "Make sure next is listed in package.json dependencies",
+      ],
+      "FRAMEWORK_NOT_DETECTED",
+    );
   }
 }
 
@@ -513,8 +586,41 @@ function requireAppRouter(ctx: ProjectContext): void {
         "Migrate the project to the App Router",
         "Or configure Better Auth manually: https://www.better-auth.com/docs",
       ],
+      "ROUTER_UNSUPPORTED",
     );
   }
+}
+
+const DATABASE_PROVIDERS: readonly DatabaseProvider[] = [
+  "postgresql",
+  "mysql",
+  "sqlite",
+  "sqlserver",
+  "mongodb",
+  "cockroachdb",
+];
+
+const ORM_PROVIDERS: readonly ORMProvider[] = ["prisma", "drizzle"];
+
+function parseProvider(value: string): DatabaseProvider {
+  if ((DATABASE_PROVIDERS as readonly string[]).includes(value)) {
+    return value as DatabaseProvider;
+  }
+  throw new CliError(
+    `Unknown database provider: ${value}\n` +
+      `  Supported providers: ${DATABASE_PROVIDERS.join(", ")}`,
+    { code: "INVALID_ARGUMENT" },
+  );
+}
+
+function parseOrm(value: string): ORMProvider {
+  if ((ORM_PROVIDERS as readonly string[]).includes(value)) {
+    return value as ORMProvider;
+  }
+  throw new CliError(
+    `Unknown ORM: ${value}\n  Supported ORMs: ${ORM_PROVIDERS.join(", ")}`,
+    { code: "INVALID_ARGUMENT" },
+  );
 }
 
 function printOperationSummary(context: ProjectContext): void {
@@ -592,7 +698,18 @@ program.parseAsync().catch((error) => {
   // Cancellation: clack's cancel() already rendered its own UI for
   // this, so stay silent and just exit with the right code.
   if (error instanceof UserCancelledError) {
+    // In --json mode there is no clack UI (prompts are disabled), so
+    // still emit an envelope describing the cancellation.
+    if (jsonMode) emitJsonEnvelope(sharedContext, error);
     process.exitCode = error.exitCode;
+    return;
+  }
+
+  // --json mode: the outcome is a single JSON envelope on stdout, not a
+  // human-facing error block. Emit it and exit with the right code.
+  if (jsonMode) {
+    emitJsonEnvelope(sharedContext, error);
+    process.exitCode = error instanceof CliError ? error.exitCode : 1;
     return;
   }
 
@@ -604,6 +721,7 @@ program.parseAsync().catch((error) => {
         error instanceof PreconditionError
           ? "Precondition failed"
           : "Command failed",
+      code: error.code,
       fix: error.fix ?? "Review the reason above and retry the command",
     });
     process.exitCode = error.exitCode;
@@ -613,6 +731,7 @@ program.parseAsync().catch((error) => {
   // Unexpected error — a real bug, not a control-flow error.
   terminal.error(error, {
     title: "Unexpected error",
+    code: "INTERNAL_ERROR",
     fix: "Run the command again with --debug and report the diagnostic output",
     cause: error,
   });

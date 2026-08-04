@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 // Database generator — Orchestrator
 // Supports Prisma (default) and Drizzle (future)
 
@@ -8,7 +6,11 @@ import type { ProjectContext } from "../../core/context/types";
 import { recordOperation } from "../../core/context/builder";
 import { writeTrackedFile } from "../../core/fs/write-tracked-file";
 import { installDependencies } from "../../installers/dependency-installer";
-import type { DatabaseGeneratorOptions, ORMProvider } from "./types";
+import type {
+  DatabaseGeneratorOptions,
+  DatabaseProvider,
+  ORMProvider,
+} from "./types";
 import type { ORMAdapter } from "./orm/types";
 import { prismaAdapter } from "./orm/prisma";
 import { PackageManagerService } from "../../services/package-manager/package-manager-service";
@@ -30,9 +32,12 @@ export class DatabaseGenerator {
         throw new CliError(
           "Drizzle support isn't ready yet — every operation currently fails.\n" +
             "  Use --orm prisma (the default) for now.",
+          { code: "ORM_UNSUPPORTED" },
         );
       default:
-        throw new CliError(`Unsupported ORM: ${orm}`);
+        throw new CliError(`Unsupported ORM: ${orm}`, {
+          code: "ORM_UNSUPPORTED",
+        });
     }
   }
 
@@ -96,13 +101,13 @@ export class DatabaseGenerator {
     context: ProjectContext,
     reporter: StepReporter,
     adapter: ORMAdapter,
-    provider: string,
+    provider: DatabaseProvider,
     seed: boolean,
   ): Promise<void> {
-    await adapter.install(context, provider as any, reporter);
+    await adapter.install(context, provider, reporter);
 
     reporter.note("Regenerating Prisma schema...");
-    await adapter.initialize(context, provider as any, reporter);
+    await adapter.initialize(context, provider, reporter);
 
     if (seed) {
       await injectSeedConfig(context);
@@ -119,9 +124,9 @@ export class DatabaseGenerator {
     }
 
     reporter.note("Regenerating Prisma client...");
-    await adapter.generateClient(context, provider as any, reporter);
+    await adapter.generateClient(context, provider, reporter);
 
-    const caveat = adapter.caveat(provider as any);
+    const caveat = adapter.caveat(provider);
     if (caveat) {
       reporter.warn(caveat);
     }
@@ -146,16 +151,16 @@ export class DatabaseGenerator {
     reporter: StepReporter,
     adapter: ORMAdapter,
     detection: Awaited<ReturnType<ORMAdapter["detect"]>>,
-    provider: string,
+    provider: DatabaseProvider,
     seed: boolean,
   ): Promise<string[]> {
     const repairs: string[] = [];
 
-    await adapter.install(context, provider as any, reporter);
+    await adapter.install(context, provider, reporter);
 
     if (!detection.hasSchema && !detection.hasConfig) {
       reporter.note("Initializing Prisma...");
-      await adapter.initialize(context, provider as any, reporter);
+      await adapter.initialize(context, provider, reporter);
       const newDetection = await adapter.detect(context);
       detection = newDetection;
       repairs.push("Initialized Prisma");
@@ -175,16 +180,16 @@ export class DatabaseGenerator {
 
     const schemaMsg = await adapter.validateSchema(
       context,
-      provider as any,
+      provider,
       detection.schemaPath,
       reporter,
     );
     if (schemaMsg) repairs.push(schemaMsg);
 
     if (!detection.hasClient) {
-      await adapter.generateClient(context, provider as any, reporter);
+      await adapter.generateClient(context, provider, reporter);
 
-      const caveat = adapter.caveat(provider as any);
+      const caveat = adapter.caveat(provider);
       if (caveat) {
         reporter.warn(caveat);
       }
@@ -219,13 +224,13 @@ export class DatabaseGenerator {
     context: ProjectContext,
     reporter: StepReporter,
     adapter: ORMAdapter,
-    provider: string,
+    provider: DatabaseProvider,
     seed: boolean,
   ): Promise<void> {
-    await adapter.install(context, provider as any, reporter);
+    await adapter.install(context, provider, reporter);
 
     reporter.note("Initializing...");
-    await adapter.initialize(context, provider as any, reporter);
+    await adapter.initialize(context, provider, reporter);
 
     if (seed) {
       const detection = await adapter.detect(context);
@@ -242,14 +247,14 @@ export class DatabaseGenerator {
     const detection = await adapter.detect(context);
     await adapter.validateSchema(
       context,
-      provider as any,
+      provider,
       detection.schemaPath,
       reporter,
     );
 
-    await adapter.generateClient(context, provider as any, reporter);
+    await adapter.generateClient(context, provider, reporter);
 
-    const caveat = adapter.caveat(provider as any);
+    const caveat = adapter.caveat(provider);
     if (caveat) {
       reporter.warn(caveat);
     }
