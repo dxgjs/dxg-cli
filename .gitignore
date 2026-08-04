@@ -38,6 +38,9 @@ yarn.lock
 npm-debug.log*
 pnpm-debug.log*
 
+# Claude Code local settings (machine-specific; team settings.json can still be shared)
+.claude/settings.local.json
+
 # Editors
 .vscode/
 .idea/
