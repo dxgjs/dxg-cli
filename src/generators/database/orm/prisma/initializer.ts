@@ -100,6 +100,9 @@ export async function initializePrisma(
       cwd: context.rootPath,
       preferBun: true,
       packageManager: context.packageManager.name,
+      // prisma is installed as a devDependency by installPrismaDependencies
+      // before this runs — use the pinned local binary rather than a dlx fetch.
+      local: true,
     },
   );
 

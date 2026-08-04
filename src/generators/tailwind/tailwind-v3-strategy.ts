@@ -90,6 +90,9 @@ export class TailwindV3Strategy {
       await pm.execute(["tailwindcss", "init", "-p"], {
         cwd: context.rootPath,
         packageManager: context.packageManager.name,
+        // tailwindcss was just installed as a devDependency above — run the
+        // local binary instead of a dlx/npx registry fetch.
+        local: true,
       });
     } catch {
       reporter.warn(
