@@ -40,8 +40,9 @@ export function mergeImports(
   }
 
   if (defaultImport) {
-    parts.push(defaultImport);
-    if (allNamed.length > 0) parts.push(",");
+    // Attach the comma to the default token so the space-joined parts
+    // render as `React, { ... }` and not `React , { ... }`.
+    parts.push(allNamed.length > 0 ? `${defaultImport},` : defaultImport);
   }
 
   if (allNamed.length > 0) {
