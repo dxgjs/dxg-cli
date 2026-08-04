@@ -105,7 +105,12 @@ export class BetterAuthGenerator {
       if (routeMsg) repairs.push(routeMsg);
     }
 
-    reporter.note("Adding scripts to package.json...");
+    // No "Adding scripts..." note here: addAuthScripts is idempotent and
+    // records an honest skip when the scripts already exist. Narrating it
+    // unconditionally would print "Adding scripts to package.json..." on
+    // every `dxg add auth --examples/--proxy` re-run against a configured
+    // project. (DatabaseGenerator.repair omits the same note for the same
+    // reason; the note lives only in the fresh-install / force paths.)
     await addAuthScripts(context);
 
     return repairs;

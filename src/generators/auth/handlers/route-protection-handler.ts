@@ -15,54 +15,94 @@ export class RouteProtectionHandler extends AuthHandler {
   }
 
   async execute(): Promise<string | null> {
-    await this.generateRouteProtectionFiles();
-    return "Route protection configured";
+    return this.generateRouteProtectionFiles();
   }
 
-  private async generateRouteProtectionFiles(): Promise<void> {
+  private async generateRouteProtectionFiles(): Promise<string | null> {
     const proxyFunctionName = resolveProxyFunctionName(this.ctx);
 
     const appDirRelative = path.relative(this.ctx.rootPath, this.paths.appDir);
     const outputDirRelative = path.relative(this.ctx.rootPath, this.paths.lib);
 
+    // Track whether we actually wrote any artifact this run. Each file is
+    // guarded by its own detection flag (mirroring every other auth handler)
+    // so that a repeat `dxg add auth --proxy` on a configured project skips
+    // silently instead of re-narrating "Creating ..." and overwriting files.
+    let created = false;
+
     // 1. Proxy/middleware file
-    this.reporter.note(
-      `Creating ${path.basename(this.detection.proxyFilePath)}...`,
-    );
-    await this.createFile(
-      this.detection.proxyFilePath,
-      await this.loadAndRenderTemplate("auth/proxy.ts.tpl", {
-        proxyFunctionName,
-        appDirRelative,
-        outputDirRelative,
-      }),
-    );
+    if (this.detection.hasProxyFile) {
+      recordOperation(this.ctx, {
+        type: "skip",
+        description: `${path.basename(this.detection.proxyFilePath)} already exists`,
+      });
+    } else {
+      this.reporter.note(
+        `Creating ${path.basename(this.detection.proxyFilePath)}...`,
+      );
+      await this.createFile(
+        this.detection.proxyFilePath,
+        await this.loadAndRenderTemplate("auth/proxy.ts.tpl", {
+          proxyFunctionName,
+          appDirRelative,
+          outputDirRelative,
+        }),
+      );
+      created = true;
+    }
 
     // 2. Auth routes constants
-    this.reporter.note(
-      `Creating ${path.basename(this.detection.authRoutesPath)}...`,
-    );
-    await this.createFile(
-      this.detection.authRoutesPath,
-      await this.loadAndRenderTemplate("auth/auth-routes.ts.tpl"),
-    );
+    if (this.detection.hasAuthRoutes) {
+      recordOperation(this.ctx, {
+        type: "skip",
+        description: `${path.basename(this.detection.authRoutesPath)} already exists`,
+      });
+    } else {
+      this.reporter.note(
+        `Creating ${path.basename(this.detection.authRoutesPath)}...`,
+      );
+      await this.createFile(
+        this.detection.authRoutesPath,
+        await this.loadAndRenderTemplate("auth/auth-routes.ts.tpl"),
+      );
+      created = true;
+    }
 
     // 3. Route scanner script
-    this.reporter.note(
-      `Creating ${path.basename(this.detection.generateRoutesPath)}...`,
-    );
-    await this.createFile(
-      this.detection.generateRoutesPath,
-      await this.loadAndRenderTemplate("auth/generate-routes.ts.tpl", {
-        appDirRelative,
-        outputDirRelative,
-      }),
-    );
+    if (this.detection.hasGenerateRoutes) {
+      recordOperation(this.ctx, {
+        type: "skip",
+        description: `${path.basename(this.detection.generateRoutesPath)} already exists`,
+      });
+    } else {
+      this.reporter.note(
+        `Creating ${path.basename(this.detection.generateRoutesPath)}...`,
+      );
+      await this.createFile(
+        this.detection.generateRoutesPath,
+        await this.loadAndRenderTemplate("auth/generate-routes.ts.tpl", {
+          appDirRelative,
+          outputDirRelative,
+        }),
+      );
+      created = true;
+    }
 
     // 4. Add package.json scripts
     await this.addRouteProtectionScripts();
 
-    // 5. Run the scanner once to produce generated-routes.ts
+    // 5. Run the scanner once to produce generated-routes.ts — only when we
+    // just created an artifact. On a repeat `--proxy` where everything was
+    // already present, generated-routes.ts is already up to date and a
+    // re-scan would be redundant work + noise.
+    if (!created) {
+      recordOperation(this.ctx, {
+        type: "skip",
+        description: "Route protection already configured",
+      });
+      return null;
+    }
+
     if (this.ctx.mode !== "dry-run") {
       this.reporter.note("Running initial route scan...");
       try {
@@ -89,6 +129,8 @@ export class RouteProtectionHandler extends AuthHandler {
         );
       }
     }
+
+    return "Route protection configured";
   }
 
   private async addRouteProtectionScripts(): Promise<void> {
