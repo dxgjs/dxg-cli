@@ -56,11 +56,8 @@ export async function analyzeProject(
       hasClient: prismaResult.hasClient ?? false,
     },
     auth: {
-      configured: authResult.hasDependencies && authResult.hasAuthConfig,
-      provider:
-        authResult.hasDependencies && authResult.hasAuthConfig
-          ? "better-auth"
-          : null,
+      configured: authResult.configured,
+      provider: authResult.configured ? "better-auth" : null,
       hasAuthConfig: authResult.hasAuthConfig,
       hasAuthClient: authResult.hasAuthClient,
       hasApiRoute: authResult.hasApiRoute,

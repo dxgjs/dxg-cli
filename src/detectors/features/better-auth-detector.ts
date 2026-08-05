@@ -27,6 +27,8 @@ import { resolvePaths } from "../../core/path-resolver";
 import { resolveProxyFileName } from "../../generators/auth/conventions";
 
 export interface BetterAuthDetectionResult {
+  /** Roll-up: base auth is fully wired (deps + config + client + api route). */
+  configured: boolean;
   hasDependencies: boolean;
   /** Installed version string from package.json, or null if not installed. */
   installedVersion: string | null;
@@ -90,6 +92,9 @@ export async function detectBetterAuth(
   const routePath = path.join(paths.apiDir, "auth", "[...all]", `route.${ext}`);
   const hasApiRoute = await fs.pathExists(routePath);
 
+  // Roll-up: configured when the base artifacts (deps, config, client, route) exist.
+  const configured = hasDependencies && hasAuthConfig && hasAuthClient && hasApiRoute;
+
   const envPath = path.join(context.rootPath, ".env.example");
   const hasEnvTemplate = await fs.pathExists(envPath);
 
@@ -133,6 +138,7 @@ export async function detectBetterAuth(
     packageJson.scripts?.["routes:generate"] !== undefined;
 
   return {
+    configured,
     hasDependencies,
     installedVersion,
     hasAuthConfig,
