@@ -13,6 +13,7 @@ import {
   TemplateEngine,
   type TemplateVariables,
 } from "../../../core/templates/template-engine";
+import { stripTypeScript } from "../../../utils/transformers/strip-typescript";
 
 /** The subset of resolved paths every auth task needs to render templates. */
 export interface AuthPaths {
@@ -37,6 +38,10 @@ export function toAuthPaths(
  * Loads a template and renders it with the standard auth variable set. Extra
  * per-template variables (e.g. databaseProvider, proxyFunctionName) merge on
  * top and win.
+ *
+ * For JavaScript projects, automatically strips TypeScript types from the
+ * rendered output using Babel + recast (preserves JSX syntax and formatting).
+ * This replaces the old approach of maintaining duplicate .jsx.tpl siblings.
  */
 export async function renderAuthTemplate(
   ctx: ProjectContext,
@@ -46,7 +51,17 @@ export async function renderAuthTemplate(
 ): Promise<string> {
   const engine = new TemplateEngine();
   const content = await engine.loadTemplate(templatePath);
-  return engine.render(content, buildAuthVariables(ctx, paths, extraVars));
+  const rendered = engine.render(content, buildAuthVariables(ctx, paths, extraVars));
+
+  // For JavaScript projects, strip TypeScript types from the rendered template.
+  // Uses Babel's transform-typescript plugin which ONLY removes types/interfaces
+  // (unlike SWC which compiles JSX to createElement calls). Recast preserves
+  // the original formatting.
+  if (ctx.language === "javascript") {
+    return stripTypeScript(rendered);
+  }
+
+  return rendered;
 }
 
 function buildAuthVariables(

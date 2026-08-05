@@ -84,8 +84,8 @@ async function writeSingleFile(
   scaffold: Extract<ComponentScaffold, { type: "single-file" }>,
   destination: string,
 ): Promise<void> {
-  const templatePath = resolveLanguageTemplate(ctx, scaffold.templatePath);
-  const rendered = await renderAuthTemplate(ctx, authPaths, templatePath);
+  // renderAuthTemplate now handles TypeScript stripping for JavaScript projects
+  const rendered = await renderAuthTemplate(ctx, authPaths, scaffold.templatePath);
   await writeTrackedFile(ctx, destination, rendered);
 }
 
@@ -98,28 +98,9 @@ async function writeDirectory(
   for (let i = 0; i < scaffold.templates.length; i++) {
     const entry = scaffold.templates[i];
     const destination = destinations[i];
-    const templatePath = resolveLanguageTemplate(ctx, entry.templatePath);
-    const rendered = await renderAuthTemplate(ctx, authPaths, templatePath);
+    // renderAuthTemplate now handles TypeScript stripping for JavaScript projects
+    const rendered = await renderAuthTemplate(ctx, authPaths, entry.templatePath);
     await writeTrackedFile(ctx, destination, rendered);
   }
 }
 
-/**
- * Resolve template path based on project language. JavaScript projects get a
- * .jsx.tpl sibling instead of .tsx.tpl when one exists, avoiding SWC's
- * createElement() rewrite that occurs when stripping types from .tsx sources.
- */
-function resolveLanguageTemplate(
-  ctx: ProjectContext,
-  templatePath: string,
-): string {
-  if (ctx.language === "typescript") return templatePath;
-
-  // For JavaScript, check if a .jsx.tpl variant exists. If the template path
-  // is .tsx.tpl and we're generating JavaScript, try .jsx.tpl first.
-  if (templatePath.endsWith(".tsx.tpl")) {
-    return templatePath.replace(".tsx.tpl", ".jsx.tpl");
-  }
-
-  return templatePath;
-}

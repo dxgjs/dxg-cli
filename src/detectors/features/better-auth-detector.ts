@@ -13,11 +13,9 @@
 // Paths below vary by context.language ("ts"/"tsx" for TypeScript
 // projects, "js"/"jsx" for JavaScript). These same paths are reused by
 // better-auth-generator.ts for writing files, not just detection — see
-// that file's loadAndRenderTemplate()/getFormTemplatePath() for how the
-// written content itself is made JS-safe (SWC type stripping for plain
-// .ts templates, hand-authored .jsx.tpl siblings for JSX templates,
-// since SWC cannot strip types from TSX without also compiling the JSX
-// away).
+// renderAuthTemplate() in handlers/render.ts for how TypeScript types are
+// stripped from templates for JavaScript projects using Babel (preserves
+// JSX syntax unlike SWC).
 
 import path from "node:path";
 import type { ProjectContext } from "../../core/context/types";
