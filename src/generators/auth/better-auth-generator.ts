@@ -90,7 +90,7 @@ export class BetterAuthGenerator {
 
       // Render the scaffold templates
       for (const scaffold of scaffolds) {
-        tasks.push(scaffoldTask(authPaths, scaffold));
+        tasks.push(scaffoldTask(authPaths, resolved, scaffold));
       }
 
       // Install shadcn/ui components required by the scaffolds

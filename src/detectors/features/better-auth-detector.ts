@@ -38,14 +38,10 @@ export interface BetterAuthDetectionResult {
   hasEnvTemplate: boolean;
   /** .env.example exists AND already contains both required Better Auth vars. */
   envTemplateComplete: boolean;
-  hasSignInForm: boolean;
-  hasSignUpForm: boolean;
   authConfigPath: string;
   authClientPath: string;
   routePath: string;
   envPath: string;
-  signInFormPath: string;
-  signUpFormPath: string;
   // Route protection
   hasProxyFile: boolean;
   hasAuthRoutes: boolean;
@@ -81,7 +77,6 @@ export async function detectBetterAuth(
     : null;
 
   const ext = context.language === "typescript" ? "ts" : "js";
-  const componentExt = context.language === "typescript" ? "tsx" : "jsx";
 
   const authConfigPath = path.join(paths.lib, `auth.${ext}`);
   const hasAuthConfig = await fs.pathExists(authConfigPath);
@@ -105,20 +100,6 @@ export async function detectBetterAuth(
       envContent.includes("BETTER_AUTH_SECRET") &&
       envContent.includes("BETTER_AUTH_URL");
   }
-
-  const signInFormPath = path.join(
-    paths.components,
-    "auth",
-    `sign-in-form.${componentExt}`,
-  );
-  const hasSignInForm = await fs.pathExists(signInFormPath);
-
-  const signUpFormPath = path.join(
-    paths.components,
-    "auth",
-    `sign-up-form.${componentExt}`,
-  );
-  const hasSignUpForm = await fs.pathExists(signUpFormPath);
 
   // Route protection detection
   const proxyFileName = resolveProxyFileName(context, reporter);
@@ -146,14 +127,10 @@ export async function detectBetterAuth(
     hasApiRoute,
     hasEnvTemplate,
     envTemplateComplete,
-    hasSignInForm,
-    hasSignUpForm,
     authConfigPath,
     authClientPath,
     routePath,
     envPath,
-    signInFormPath,
-    signUpFormPath,
     hasProxyFile,
     hasAuthRoutes,
     hasGenerateRoutes,

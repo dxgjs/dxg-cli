@@ -1,9 +1,11 @@
 // Better Auth component scaffold registry.
 //
-// Each scaffold is a data entry: template(s), destination resolver, existence
-// check, and optional shadcn/ui requirements. Adding a new component/folder is
-// now a registry entry, not a new handler.
+// Each scaffold is a data entry: template(s), destination resolver, and optional
+// dependencies. Adding a new component/folder is now a registry entry, not a new
+// handler AND not new detection fields. Scaffolds are fully autonomous — they
+// compute their own paths and the handler checks existence directly.
 
+import path from "node:path";
 import type { ComponentScaffold, SingleFileScaffold } from "./types";
 
 /**
@@ -15,8 +17,12 @@ export const BETTER_AUTH_SCAFFOLDS: Record<string, ComponentScaffold> = {
     type: "single-file",
     name: "sign-in-form",
     templatePath: "auth/sign-in-form.tsx.tpl",
-    destinationPath: (d) => d.signInFormPath,
-    existsCheck: (d) => d.hasSignInForm,
+    destinationPath: (paths, ctx) =>
+      path.join(
+        paths.components,
+        "auth",
+        `sign-in-form.${ctx.language === "typescript" ? "tsx" : "jsx"}`,
+      ),
     shadcnRequirements: [
       "button",
       "input",
@@ -31,8 +37,12 @@ export const BETTER_AUTH_SCAFFOLDS: Record<string, ComponentScaffold> = {
     type: "single-file",
     name: "sign-up-form",
     templatePath: "auth/sign-up-form.tsx.tpl",
-    destinationPath: (d) => d.signUpFormPath,
-    existsCheck: (d) => d.hasSignUpForm,
+    destinationPath: (paths, ctx) =>
+      path.join(
+        paths.components,
+        "auth",
+        `sign-up-form.${ctx.language === "typescript" ? "tsx" : "jsx"}`,
+      ),
     shadcnRequirements: [
       "button",
       "input",
