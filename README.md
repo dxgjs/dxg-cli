@@ -18,7 +18,6 @@ installs dependencies, updates files safely, and records what happened.
 - Add Better Auth with `dxg add auth`.
 - Initialize shadcn/ui and add components with `dxg add ui`.
 - Audit a project with `dxg doctor`.
-- Apply supported migrations with `dxg migrate`.
 - Preview changes with `--dry-run`.
 - Keep output concise, predictable, and CI-friendly.
 
@@ -81,7 +80,6 @@ your files.
 | `dxg add auth` | Install and configure Better Auth. |
 | `dxg add ui` | Initialize shadcn/ui and optionally add components. |
 | `dxg doctor` | Check the project for common configuration issues. |
-| `dxg migrate` | Apply pending framework/tooling migrations. |
 | `dxg --help` | Show all commands and options. |
 
 ### Command-specific options

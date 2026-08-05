@@ -38,15 +38,6 @@ export type {
   TerminalWriter,
 } from "./core/terminal";
 
-// ─── Core — Migration ───────────────────────────────────
-export { MigrationRegistry } from "./core/migration/registry";
-export { runMigrations } from "./core/migration/runner";
-export type {
-  Migration,
-  MigrationRecord,
-  MigrationResult,
-} from "./core/migration/types";
-
 // ─── Core — Path Resolver ──
 export { resolvePaths } from "./core/path-resolver";
 export type { ResolvedPaths } from "./core/path-resolver";

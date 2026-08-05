@@ -16,7 +16,6 @@ dist/
 !.env.example
 
 # Local CLI state written into a working project during manual testing
-.dxg-migrations.json
 dxg.config.ts
 dxg.config.mjs
 

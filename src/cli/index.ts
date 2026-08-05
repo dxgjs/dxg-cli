@@ -490,39 +490,6 @@ program
     await runDoctorChecks(ctx);
   });
 
-// ─── Migrate ─────────────────────────────────────────────
-program
-  .command("migrate")
-  .description("Apply framework or tooling migrations")
-  .option("--revert", "Revert the last applied migration")
-  .action(async (options: { revert?: boolean }) => {
-    const ctx = getContext();
-
-    if (options.revert) {
-      terminal.warning("Reverting merged migrations is not yet supported");
-      return;
-    }
-
-    const { createMigrationRegistry } = await import("../migrations");
-    const { runMigrations } = await import("../core/migration/runner");
-
-    const registry = createMigrationRegistry();
-    const result = await runMigrations(registry, ctx);
-
-    if (result.applied.length > 0) {
-      terminal.success(`${result.applied.length} migration(s) applied`);
-      terminal.verbose(
-        "Add .dxg-migrations.json to .gitignore to keep migration state local",
-      );
-    }
-    if (result.skipped.length > 0) {
-      terminal.verbose(`${result.skipped.length} migration(s) skipped`);
-    }
-    if (result.failed.length > 0) {
-      terminal.warning(`${result.failed.length} migration(s) failed`);
-    }
-  });
-
 // ─── Helpers ─────────────────────────────────────────────
 
 function createDetectionPipeline(): Pipeline {

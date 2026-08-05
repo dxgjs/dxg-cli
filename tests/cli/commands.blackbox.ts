@@ -61,17 +61,6 @@ describe("CLI commands on a temp Next.js project", () => {
     expect(result.exitCode).toBe(0);
   });
 
-  it("runs migrate to completion without hanging on a fresh project", async () => {
-    const dir = await project();
-    // The built-in migration is "pending" (never recorded) but "not needed"
-    // (no Prisma here), so it is skipped without a prompt — the command must
-    // still terminate cleanly rather than block waiting on input.
-    const result = await runCli(["migrate"], dir);
-
-    expect(result.exitCode).toBe(0);
-    expect(output(result)).toMatch(/migration/i);
-  });
-
   it("previews an add without installing anything (--dry-run)", async () => {
     const dir = await project();
     const result = await runCli(["add", "tailwind", "--dry-run"], dir);

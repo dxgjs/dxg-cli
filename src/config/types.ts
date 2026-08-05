@@ -17,7 +17,7 @@ export interface DxgConfig {
   /** Package manager override */
   packageManager?: "npm" | "pnpm" | "yarn" | "bun" | "auto";
 
-  /** Path aliases for generated files */
+  /** Filesystem paths and import aliases for generated files */
   paths?: DxgPaths;
 
   /** Generator-specific configuration */
