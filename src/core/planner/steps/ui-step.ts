@@ -41,8 +41,8 @@ export function makeUIStep(options: UIStepOptions = {}): PipelineStep {
     return {
       name: "resolve-shadcn",
       description: "Initialize shadcn/ui",
-      required: (ctx) => !analysis.ui.initialized && ctx.force,
-      skipIf: () => analysis.ui.initialized,
+      required: (ctx) => !analysis.ui.configured && ctx.force,
+      skipIf: () => analysis.ui.configured,
       execute,
     };
   }

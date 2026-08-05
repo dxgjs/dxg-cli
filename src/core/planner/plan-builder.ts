@@ -101,7 +101,7 @@ function buildAuthPlan(
     execute: async (ctx) => {
       const { detectPrisma } =
         await import("../../detectors/features/prisma-detector");
-      const { isConfigured: dbConfigured } = await detectPrisma(ctx);
+      const { configured: dbConfigured } = await detectPrisma(ctx);
 
       if (dbConfigured) {
         willSetUpDatabase = false;

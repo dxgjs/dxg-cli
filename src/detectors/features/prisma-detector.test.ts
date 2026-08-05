@@ -34,7 +34,7 @@ describe("detectPrisma", () => {
 
     expect(result.hasSchema).toBe(false);
     expect(result.hasConfig).toBe(false);
-    expect(result.isConfigured).toBe(false);
+    expect(result.configured).toBe(false);
   });
 
   it("detects the datasource provider from schema.prisma", async () => {
@@ -75,7 +75,7 @@ describe("detectPrisma", () => {
 
     expect(result.currentProvider).toBe("sqlite");
     expect(result.hasClient).toBe(false);
-    expect(result.isConfigured).toBe(false);
+    expect(result.configured).toBe(false);
   });
 
   it("ignores an unknown provider value", async () => {

@@ -55,7 +55,7 @@ export async function installShadcnComponents(
 
   const detection = await detectShadcn(context);
 
-  if (!detection.initialized) {
+  if (!detection.configured) {
     reporter.warn(
       "shadcn/ui not initialized. Skipping component installation. " +
         "Run 'dxg add ui' to initialize shadcn/ui.",

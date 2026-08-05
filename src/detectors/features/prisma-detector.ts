@@ -74,7 +74,7 @@ export async function detectPrisma(
     hasProviderDeps = allProviderDeps.every((d) => d.name in installedDeps);
   }
 
-  const isConfigured = (hasSchema || hasConfig) && hasClient && hasProviderDeps;
+  const configured = (hasSchema || hasConfig) && hasClient && hasProviderDeps;
 
   return {
     hasSchema,
@@ -84,7 +84,7 @@ export async function detectPrisma(
     hasSeedScript,
     hasProviderDeps,
     hasTsx,
-    isConfigured,
+    configured,
     schemaPath,
     clientPath,
     seedPath,

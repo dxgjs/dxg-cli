@@ -15,7 +15,7 @@ export async function checkPrisma(ctx: ProjectContext): Promise<DoctorResult> {
   const pm = ctx.packageManager.name;
   const pmService = new PackageManagerService();
 
-  if (!detection.isConfigured) {
+  if (!detection.configured) {
     if (detection.hasSchema || detection.hasConfig) {
       items.push({
         status: "warning",

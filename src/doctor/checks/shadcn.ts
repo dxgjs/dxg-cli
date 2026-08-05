@@ -12,7 +12,7 @@ export async function checkShadcn(ctx: ProjectContext): Promise<DoctorResult> {
   const fs = await getFs();
   const detection = await detectShadcn(ctx);
 
-  if (!detection.initialized) {
+  if (!detection.configured) {
     items.push({ status: "ok", message: "Not installed" });
     return { ok: true, items };
   }

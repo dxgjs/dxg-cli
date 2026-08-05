@@ -26,14 +26,14 @@ type ShadcnTask = GeneratorTask<ShadcnDetectionResult>;
 export const initShadcnTask: ShadcnTask = {
   name: "init-shadcn",
   guard(detection, { ctx }) {
-    return detection.initialized && !ctx.force
+    return detection.configured && !ctx.force
       ? { satisfied: "shadcn/ui already exists" }
       : "run";
   },
   async apply(detection, { ctx }) {
     // Guard only lets us here when the project is fresh, or it is already
     // initialized AND --force was passed (a regenerate).
-    if (detection.initialized) {
+    if (detection.configured) {
       if (ctx.mode === "dry-run") {
         recordOperation(ctx, {
           type: "regenerate",

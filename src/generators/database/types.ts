@@ -27,7 +27,7 @@ export interface DatabaseDetectionResult {
   hasSeedScript: boolean;
   hasProviderDeps: boolean;
   hasTsx: boolean;
-  isConfigured: boolean;
+  configured: boolean;
   schemaPath: string;
   clientPath: string;
   seedPath: string;

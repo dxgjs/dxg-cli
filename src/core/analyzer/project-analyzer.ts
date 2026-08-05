@@ -44,13 +44,13 @@ export async function analyzeProject(
       globalCssFile: tailwindResult.globalCssFile ?? null,
     },
     ui: {
-      initialized: shadcnResult.initialized,
-      provider: shadcnResult.initialized ? "shadcn" : null,
+      configured: shadcnResult.configured,
+      provider: shadcnResult.configured ? "shadcn" : null,
       components: [],
     },
     database: {
-      configured: prismaResult.isConfigured,
-      orm: prismaResult.isConfigured ? "prisma" : null,
+      configured: prismaResult.configured,
+      orm: prismaResult.configured ? "prisma" : null,
       provider: prismaResult.currentProvider ?? null,
       hasSchema: prismaResult.hasSchema ?? false,
       hasClient: prismaResult.hasClient ?? false,

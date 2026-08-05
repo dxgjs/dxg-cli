@@ -19,7 +19,7 @@ export class UiGenerator {
 
     const detection = await detectShadcn(context);
 
-    if (detection.initialized) {
+    if (detection.configured) {
       reporter.note("shadcn/ui detected.");
 
       // Unlike a plain repair, `dxg add ui --force` regenerates instead of

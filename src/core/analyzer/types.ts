@@ -35,7 +35,7 @@ export interface TailwindAnalysis {
 }
 
 export interface UIAnalysis {
-  initialized: boolean;
+  configured: boolean;
   provider: "shadcn" | null;
   components: string[];
 }

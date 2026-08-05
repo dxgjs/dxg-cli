@@ -6,13 +6,13 @@ import type { ProjectContext } from "../../core/context/types";
 import { getFs } from "../../utils/fs";
 
 export interface ShadcnDetectionResult {
-  initialized: boolean;
+  configured: boolean;
   configPath: string | null;
 }
 
 /**
  * Detects the state of shadcn/ui in the project.
- * shadcn/ui is considered initialized if components.json exists.
+ * shadcn/ui is considered configured if components.json exists.
  */
 export async function detectShadcn(
   context: ProjectContext,
@@ -20,14 +20,14 @@ export async function detectShadcn(
   const fs = await getFs();
 
   const result: ShadcnDetectionResult = {
-    initialized: false,
+    configured: false,
     configPath: null,
   };
 
   const configPath = path.join(context.rootPath, "components.json");
 
   if (await fs.pathExists(configPath)) {
-    result.initialized = true;
+    result.configured = true;
     result.configPath = "components.json";
   }
 

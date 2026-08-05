@@ -86,7 +86,7 @@ function printAnalysisSummary(
   // shadcn/ui
   const ui = analysis.ui;
   terminal.verbose(
-    `shadcn/ui: ${ui.initialized ? "initialized" : "not initialized"}`,
+    `shadcn/ui: ${ui.configured ? "initialized" : "not initialized"}`,
   );
 
   // Database

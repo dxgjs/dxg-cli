@@ -65,7 +65,7 @@ export class DatabaseGenerator {
 
     const detection = await adapter.detect(context);
 
-    if (detection.isConfigured) {
+    if (detection.configured) {
       // Provider mismatch detection
       if (detection.currentProvider && detection.currentProvider !== provider) {
         if (context.force) {
@@ -124,9 +124,9 @@ export class DatabaseGenerator {
     detection: DatabaseDetectionResult,
   ): Array<GeneratorTask<DatabaseDetectionResult>> {
     const force = context.force;
-    const isConfigured = detection.isConfigured;
+    const configured = detection.configured;
 
-    const subflagSeed = isConfigured && !force && seed;
+    const subflagSeed = configured && !force && seed;
     const baseRole: GeneratorTask["role"] = subflagSeed
       ? "precondition"
       : "primary";
@@ -137,7 +137,7 @@ export class DatabaseGenerator {
     // Initialize on a fresh install, on --force, or on a repair whose schema
     // and config are both missing.
     const runInitialize =
-      !isConfigured ||
+      !configured ||
       force ||
       (!detection.hasSchema && !detection.hasConfig);
 
@@ -158,13 +158,13 @@ export class DatabaseGenerator {
       tasks.push(asBase(validateSchemaTask(adapter, provider)));
     }
 
-    tasks.push(asBase(generateClientTask(adapter, provider, isConfigured)));
+    tasks.push(asBase(generateClientTask(adapter, provider, configured)));
 
-    if (seed) tasks.push(seedFileTask(adapter, isConfigured));
+    if (seed) tasks.push(seedFileTask(adapter, configured));
 
     // Fresh / force announce the scripts step; a plain repair stays quiet so a
     // re-run against a configured project doesn't print "Adding scripts...".
-    tasks.push(asBase(scriptsTask(adapter, !isConfigured || force)));
+    tasks.push(asBase(scriptsTask(adapter, !configured || force)));
 
     return tasks;
   }

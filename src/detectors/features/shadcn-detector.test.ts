@@ -22,7 +22,7 @@ describe("detectShadcn", () => {
     const context = createBaseContext({ config: defaultConfig, rootPath });
 
     await expect(detectShadcn(context)).resolves.toEqual({
-      initialized: true,
+      configured: true,
       configPath: "components.json",
     });
   });
