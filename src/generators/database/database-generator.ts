@@ -3,7 +3,7 @@
 
 import path from "node:path";
 import type { ProjectContext } from "../../core/context/types";
-import { recordOperation } from "../../core/context/builder";
+import { recordOperation, withSkipScope } from "../../core/context/builder";
 import { writeTrackedFile } from "../../core/fs/write-tracked-file";
 import { installDependencies } from "../../installers/dependency-installer";
 import type {
@@ -156,7 +156,16 @@ export class DatabaseGenerator {
   ): Promise<string[]> {
     const repairs: string[] = [];
 
-    await adapter.install(context, provider, reporter);
+    // When `--seed` drove this repair on an already-configured database, the
+    // base pieces (deps, schema, client, scripts) were set up by the earlier
+    // `dxg add database` — their "already there" skips are out-of-scope for a
+    // `--seed` run and must not bury the actual seed work. Bare `dxg add
+    // database` (seed === false) leaves the scope undefined, so its base
+    // verification skips stay visible, as before. See withSkipScope.
+    const base = <T>(fn: () => Promise<T>): Promise<T> =>
+      seed ? withSkipScope(context, "out-of-scope", fn) : fn();
+
+    await base(() => adapter.install(context, provider, reporter));
 
     if (!detection.hasSchema && !detection.hasConfig) {
       reporter.note("Initializing Prisma...");
@@ -178,11 +187,13 @@ export class DatabaseGenerator {
       await injectSeedConfig(context);
     }
 
-    const schemaMsg = await adapter.validateSchema(
-      context,
-      provider,
-      detection.schemaPath,
-      reporter,
+    const schemaMsg = await base(() =>
+      adapter.validateSchema(
+        context,
+        provider,
+        detection.schemaPath,
+        reporter,
+      ),
     );
     if (schemaMsg) repairs.push(schemaMsg);
 
@@ -196,10 +207,12 @@ export class DatabaseGenerator {
 
       repairs.push("Created Prisma client");
     } else {
-      recordOperation(context, {
-        type: "skip",
-        description: "Prisma client already exists",
-      });
+      await base(async () =>
+        recordOperation(context, {
+          type: "skip",
+          description: "Prisma client already exists",
+        }),
+      );
     }
 
     if (seed) {
@@ -208,6 +221,7 @@ export class DatabaseGenerator {
         await this.createFile(context, detection.seedPath, seedContent);
         repairs.push("Created seed file");
       } else {
+        // Seed file skip stays visible: the user explicitly asked about seed.
         recordOperation(context, {
           type: "skip",
           description: "Seed file already exists",
@@ -215,7 +229,7 @@ export class DatabaseGenerator {
       }
     }
 
-    await adapter.addScripts(context);
+    await base(() => adapter.addScripts(context));
 
     return repairs;
   }
@@ -291,8 +305,8 @@ export class DatabaseGenerator {
     const pmService = new PackageManagerService();
 
     const commands: Record<string, string> = {
-      "prisma generate": "Generate Prisma client",
       "prisma db push": "Push schema to database",
+      "prisma generate": "Generate Prisma client",
       ...(seed ? { "prisma db seed": "Seed the database" } : {}),
       "prisma studio": "Open database GUI",
     };

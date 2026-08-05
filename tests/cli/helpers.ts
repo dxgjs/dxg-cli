@@ -13,7 +13,7 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -108,4 +108,52 @@ export async function scaffoldNextProject(): Promise<{
     dir,
     cleanup: () => rm(dir, { recursive: true, force: true }),
   };
+}
+
+/**
+ * Extend a scaffolded project with a fully-configured Prisma (PostgreSQL)
+ * setup: provider deps + devDeps in package.json, a schema with a postgresql
+ * datasource, a lib/prisma.ts client, and the four db:* scripts. Enough for
+ * detectPrisma to report `isConfigured`, so a follow-up `add database` finds
+ * the base already present. Mirrors what an earlier `dxg add database` leaves.
+ */
+export async function configurePrisma(dir: string): Promise<void> {
+  const pkgPath = path.join(dir, "package.json");
+  const pkg = JSON.parse(await readFile(pkgPath, "utf-8"));
+  pkg.dependencies = {
+    ...pkg.dependencies,
+    "@prisma/client": "^6.0.0",
+    "@prisma/adapter-pg": "^6.0.0",
+    pg: "^8.0.0",
+    dotenv: "^16.0.0",
+  };
+  pkg.devDependencies = {
+    ...pkg.devDependencies,
+    prisma: "^6.0.0",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.0.0",
+  };
+  pkg.scripts = {
+    ...pkg.scripts,
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:seed": "prisma db seed",
+    "db:studio": "prisma studio",
+  };
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2), "utf-8");
+
+  await mkdir(path.join(dir, "lib"), { recursive: true });
+  await writeFile(
+    path.join(dir, "lib", "prisma.ts"),
+    "export const prisma = {};\n",
+    "utf-8",
+  );
+
+  await mkdir(path.join(dir, "prisma"), { recursive: true });
+  await writeFile(
+    path.join(dir, "prisma", "schema.prisma"),
+    'datasource db {\n  provider = "postgresql"\n  url = env("DATABASE_URL")\n}\n' +
+      'generator client {\n  provider = "prisma-client-js"\n}\n',
+    "utf-8",
+  );
 }

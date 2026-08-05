@@ -67,6 +67,18 @@ export interface ProjectContext {
    */
   _currentStepName?: string;
 
+  /**
+   * When set, every `skip` operation recorded via `recordOperation` that
+   * doesn't already carry an explicit `skipReason` is stamped with this
+   * value. Used to mark a *window* of work as out-of-scope: a sub-flag run
+   * (e.g. `add database --seed`) wraps its base-precondition calls in this
+   * scope so the base skips they emit — including skips bubbling up from
+   * shared helpers like `installDependencies` — are suppressed from the
+   * summary, while the flag's own work (recorded outside the scope) stays
+   * visible. Managed by `withSkipScope`; callers should not set it directly.
+   */
+  _skipScope?: PipelineOperation["skipReason"];
+
   /** Force overwrite mode */
   force: boolean;
 
@@ -124,4 +136,24 @@ export interface PipelineOperation {
    * directly from a CLI command action).
    */
   stepName?: string;
+  /**
+   * Only meaningful when `type === "skip"`. Classifies *why* nothing was
+   * done, which decides whether the skip is surfaced to the user:
+   *
+   * - `"verified"`     — a self-heal run confirmed an existing piece is
+   *                      already in the desired state. SHOWN: the user ran
+   *                      the command to check/repair, so "already OK" is
+   *                      relevant feedback.
+   * - `"out-of-scope"` — a base precondition already satisfied by an earlier
+   *                      parent command, surfaced only because a sub-flag run
+   *                      (e.g. `add database --seed`) had to check it.
+   *                      SUPPRESSED from the human summary and the `--json`
+   *                      operations array — the user asked only about the
+   *                      flag, so base skips are noise.
+   * - `"declined"`     — the user chose to keep the existing artifact. SHOWN.
+   *
+   * Absent on non-skip operations and on legacy skip call sites, which are
+   * treated as `"verified"` (i.e. shown) so existing behavior is preserved.
+   */
+  skipReason?: "verified" | "out-of-scope" | "declined";
 }

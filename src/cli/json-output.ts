@@ -86,7 +86,15 @@ export function buildJsonEnvelope({
   context,
   error,
 }: BuildEnvelopeInput): JsonEnvelope {
-  const operations = (context?.operations ?? []).map(toJsonOperation);
+  // Out-of-scope skips (a base precondition already satisfied by a parent
+  // command, only checked because a sub-flag run had to) are noise the
+  // consumer can't act on — drop them so the envelope matches what the
+  // human summary shows. Additive: no field removed, schema version stays 1.
+  const operations = (context?.operations ?? [])
+    .filter(
+      (op) => !(op.type === "skip" && op.skipReason === "out-of-scope"),
+    )
+    .map(toJsonOperation);
   return {
     dxg: JSON_SCHEMA_VERSION,
     command,

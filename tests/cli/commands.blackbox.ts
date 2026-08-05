@@ -1,7 +1,12 @@
 import { describe, expect, it, afterEach } from "vitest";
 import { access } from "node:fs/promises";
 import path from "node:path";
-import { runCli, scaffoldNextProject, type RunResult } from "./helpers";
+import {
+  runCli,
+  scaffoldNextProject,
+  configurePrisma,
+  type RunResult,
+} from "./helpers";
 
 function output(r: RunResult): string {
   return `${r.stdout}\n${r.stderr}`;
@@ -124,6 +129,54 @@ describe("CLI commands on a temp Next.js project", () => {
     expect(parsed.error.kind).toBe("user");
     // --json implies non-interactive, so it bails before any install.
     expect(await exists(path.join(dir, "node_modules"))).toBe(false);
+  });
+
+  it("suppresses base skips when --seed runs on a configured database", async () => {
+    const dir = await project();
+    await configurePrisma(dir);
+
+    const result = await runCli(
+      ["add", "database", "--seed", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    const descriptions: string[] = JSON.parse(result.stdout).operations.map(
+      (o: { description: string }) => o.description,
+    );
+
+    // The out-of-scope base skips (deps, schema, client, scripts already
+    // there from `dxg add database`) must NOT appear — that was the
+    // "thousand skipped" noise a --seed run used to emit.
+    expect(descriptions.some((d) => /already installed/.test(d))).toBe(false);
+    expect(descriptions.some((d) => /already configured/.test(d))).toBe(false);
+    expect(descriptions.some((d) => /client already exists/.test(d))).toBe(
+      false,
+    );
+    // The seed work the flag asked for IS surfaced.
+    expect(descriptions.some((d) => /seed\.ts/.test(d))).toBe(true);
+  });
+
+  it("still shows base verification skips for a bare add database (self-heal)", async () => {
+    const dir = await project();
+    await configurePrisma(dir);
+
+    const result = await runCli(
+      ["add", "database", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    const descriptions: string[] = JSON.parse(result.stdout).operations.map(
+      (o: { description: string }) => o.description,
+    );
+
+    // No sub-flag → the run IS the base, so "already there" skips are the
+    // honest self-heal report and must stay visible.
+    expect(descriptions.some((d) => /already installed/.test(d))).toBe(true);
+    expect(descriptions.some((d) => /client already exists/.test(d))).toBe(
+      true,
+    );
   });
 });
 

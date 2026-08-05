@@ -5,6 +5,7 @@
 // proxy, route protection scripts).
 import type { ProjectContext } from "../../core/context/types";
 import type { StepReporter } from "../../core/pipeline/reporter";
+import { withSkipScope } from "../../core/context/builder";
 import { installDependencies } from "../../installers/dependency-installer";
 import { resolvePaths } from "../../core/path-resolver";
 import {
@@ -34,13 +35,36 @@ export class BetterAuthGenerator {
         : "No Better Auth installation detected. Installing...",
     );
 
-    await installDependencies(BETTER_AUTH_DEPENDENCIES, context, reporter);
+    // When a sub-flag (--examples / --proxy) drove this run on an
+    // already-configured project, the base install came from the earlier
+    // `dxg add auth`. Its dependency skip is out-of-scope for a sub-flag run.
+    // Bare `dxg add auth` leaves the scope undefined so its skips stay visible.
+    await this.scopedBase(context, () =>
+      installDependencies(BETTER_AUTH_DEPENDENCIES, context, reporter),
+    );
 
     if (context.force && detection.hasDependencies) {
       await this.forceRegenerate(context, reporter, detection);
     } else {
       await this.repair(context, reporter, detection);
     }
+  }
+
+  /**
+   * Runs `fn` with base-precondition skips marked out-of-scope when a sub-flag
+   * (--examples / --proxy) drove the run — so a repeat sub-flag command on a
+   * configured project surfaces only the flag's own work. A no-op wrapper
+   * otherwise (bare `dxg add auth` keeps its self-heal skips visible).
+   */
+  private scopedBase<T>(
+    context: ProjectContext,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const subflagScope =
+      this.wantsExamplePages(context) || this.wantsRouteProtection(context);
+    return subflagScope
+      ? withSkipScope(context, "out-of-scope", fn)
+      : fn();
   }
 
   private async forceRegenerate(
@@ -58,25 +82,31 @@ export class BetterAuthGenerator {
   ): Promise<string[]> {
     const repairs: string[] = [];
 
-    const authConfigMsg = await this.runAuthConfig(
-      context,
-      reporter,
-      detection,
-    );
-    if (authConfigMsg) repairs.push(authConfigMsg);
+    // Base handlers (config, client, api route, env) are preconditions the
+    // parent `dxg add auth` set up. Under a sub-flag run their "already exists"
+    // skips are out-of-scope; the flag's own work below is recorded outside
+    // this scope so it stays visible.
+    await this.scopedBase(context, async () => {
+      const authConfigMsg = await this.runAuthConfig(
+        context,
+        reporter,
+        detection,
+      );
+      if (authConfigMsg) repairs.push(authConfigMsg);
 
-    const authClientMsg = await this.runAuthClient(
-      context,
-      reporter,
-      detection,
-    );
-    if (authClientMsg) repairs.push(authClientMsg);
+      const authClientMsg = await this.runAuthClient(
+        context,
+        reporter,
+        detection,
+      );
+      if (authClientMsg) repairs.push(authClientMsg);
 
-    const apiRouteMsg = await this.runApiRoute(context, reporter, detection);
-    if (apiRouteMsg) repairs.push(apiRouteMsg);
+      const apiRouteMsg = await this.runApiRoute(context, reporter, detection);
+      if (apiRouteMsg) repairs.push(apiRouteMsg);
 
-    const envMsg = await this.runEnv(context, reporter, detection);
-    if (envMsg) repairs.push(envMsg);
+      const envMsg = await this.runEnv(context, reporter, detection);
+      if (envMsg) repairs.push(envMsg);
+    });
 
     if (this.wantsExamplePages(context)) {
       const signInMsg = await this.runForm(
@@ -111,7 +141,9 @@ export class BetterAuthGenerator {
     // every `dxg add auth --examples/--proxy` re-run against a configured
     // project. (DatabaseGenerator.repair omits the same note for the same
     // reason; the note lives only in the fresh-install / force paths.)
-    await addAuthScripts(context);
+    // Scoped as base: on a sub-flag run its "already configured" skip is
+    // out-of-scope noise.
+    await this.scopedBase(context, () => addAuthScripts(context));
 
     return repairs;
   }

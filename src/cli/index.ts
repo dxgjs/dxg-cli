@@ -23,6 +23,7 @@ import {
 } from "../core/errors";
 import { terminal, isDebugEnabled } from "../core/terminal";
 import { buildJsonEnvelope, serializeEnvelope } from "./json-output";
+import { printOperationSummary } from "./operation-summary";
 
 declare const __DXG_VERSION__: string;
 
@@ -621,76 +622,6 @@ function parseOrm(value: string): ORMProvider {
     `Unknown ORM: ${value}\n  Supported ORMs: ${ORM_PROVIDERS.join(", ")}`,
     { code: "INVALID_ARGUMENT" },
   );
-}
-
-function printOperationSummary(context: ProjectContext): void {
-  if (context.operations.length === 0) return;
-
-  // context.verbose is the single source of truth the rest of the
-  // pipeline (reporter, runner) already reads from — re-reading
-  // program.opts().verbose here risked drifting out of sync with it,
-  // e.g. if --verbose is ever passed in a position commander doesn't
-  // bubble up to the root the same way it bubbles up to the preAction
-  // hook that builds context.
-  //
-  // Detail is also always shown for --force runs, regardless of
-  // --verbose: --force is the one mode where files get overwritten, so
-  // it's the moment a user most needs to see exactly what happened, not
-  // just a count.
-  const showDetail = context.verbose || context.force;
-
-  terminal.verbose("Operation summary:");
-
-  const groups: Record<string, { description: string; stepName?: string }[]> = {
-    create: [],
-    regenerate: [],
-    modify: [],
-    install: [],
-    skip: [],
-    error: [],
-  };
-
-  const distinctStepNames = new Set<string>();
-
-  for (const op of context.operations) {
-    groups[op.type].push({
-      description: op.description,
-      stepName: op.stepName,
-    });
-    if (op.stepName) distinctStepNames.add(op.stepName);
-  }
-
-  // Only worth labeling operations by step when more than one step
-  // actually contributed to this run — for a single-step command (e.g.
-  // `dxg add ui`'s "install-ui" step) every line would carry the same
-  // redundant prefix.
-  const showStepNames = distinctStepNames.size > 1;
-
-  const labels: Record<string, { icon: string; countLabel: string }> = {
-    create: { icon: "✔", countLabel: "Created" },
-    regenerate: { icon: "↻", countLabel: "Regenerated" },
-    modify: { icon: "●", countLabel: "Modified" },
-    install: { icon: "↓", countLabel: "Installed" },
-    skip: { icon: "○", countLabel: "Skipped" },
-    error: { icon: "✖", countLabel: "Errors" },
-  };
-
-  for (const [type, items] of Object.entries(groups)) {
-    if (items.length === 0) continue;
-
-    const label = labels[type];
-
-    if (showDetail) {
-      terminal.verbose(`${label.countLabel}: ${items.length}`);
-      for (const item of items) {
-        const prefix =
-          showStepNames && item.stepName ? `[${item.stepName}] ` : "";
-        terminal.verbose(`${label.icon} ${prefix}${item.description}`);
-      }
-    } else {
-      terminal.verbose(`${label.countLabel}: ${items.length}`);
-    }
-  }
 }
 
 // ─── Parse ───────────────────────────────────────────────

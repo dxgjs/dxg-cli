@@ -86,6 +86,40 @@ describe("buildJsonEnvelope", () => {
     expect(env.mode).toBe("live");
     expect(env.operations).toEqual([]);
   });
+
+  it("drops out-of-scope skips but keeps verified/declined/absent ones", () => {
+    const env = buildJsonEnvelope({
+      command: "add database --seed",
+      version: "1.0.0",
+      context: ctx([
+        { type: "create", description: "wrote seed file" },
+        {
+          type: "skip",
+          description: "Prisma client already exists",
+          skipReason: "out-of-scope",
+        },
+        {
+          type: "skip",
+          description: "Schema verified",
+          skipReason: "verified",
+        },
+        {
+          type: "skip",
+          description: "Kept existing config",
+          skipReason: "declined",
+        },
+        { type: "skip", description: "legacy skip, no reason" },
+      ]),
+    });
+
+    // The out-of-scope base skip is gone; everything else survives.
+    expect(env.operations).toEqual([
+      { type: "create", description: "wrote seed file" },
+      { type: "skip", description: "Schema verified" },
+      { type: "skip", description: "Kept existing config" },
+      { type: "skip", description: "legacy skip, no reason" },
+    ]);
+  });
 });
 
 describe("toJsonError", () => {
