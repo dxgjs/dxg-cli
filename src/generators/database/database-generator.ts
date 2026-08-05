@@ -162,9 +162,7 @@ export class DatabaseGenerator {
 
     if (seed) tasks.push(seedFileTask(adapter, configured));
 
-    // Fresh / force announce the scripts step; a plain repair stays quiet so a
-    // re-run against a configured project doesn't print "Adding scripts...".
-    tasks.push(asBase(scriptsTask(adapter, !configured || force)));
+    tasks.push(asBase(scriptsTask(adapter)));
 
     return tasks;
   }

@@ -144,7 +144,7 @@ export function seedFileTask(
   return {
     name: "seed-file",
     guard: () => "run",
-    async apply(detection, { ctx, reporter }) {
+    async apply(detection, { ctx }) {
       if (isConfigured && !ctx.force && detection.hasSeed) {
         recordOperation(ctx, {
           type: "skip",
@@ -153,7 +153,6 @@ export function seedFileTask(
         return { status: "verified", messages: [] };
       }
 
-      reporter.note("Creating seed file...");
       const content = await adapter.getSeedTemplate(ctx);
       await writeTrackedFile(ctx, detection.seedPath, content);
       return { status: "applied", messages: [] };
@@ -161,13 +160,12 @@ export function seedFileTask(
   };
 }
 
-/** Add ORM scripts to package.json (idempotent). `announce` gates the verbose note. */
-export function scriptsTask(adapter: ORMAdapter, announce: boolean): DbTask {
+/** Add ORM scripts to package.json (idempotent; addScripts records the op). */
+export function scriptsTask(adapter: ORMAdapter): DbTask {
   return {
     name: "scripts",
     guard: () => "run",
-    async apply(_detection, { ctx, reporter }) {
-      if (announce) reporter.note("Adding scripts to package.json...");
+    async apply(_detection, { ctx }) {
       await adapter.addScripts(ctx);
       return { status: "applied", messages: [] };
     },

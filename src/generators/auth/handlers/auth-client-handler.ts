@@ -19,7 +19,7 @@ export function authClientTask(
   return {
     name: "auth-client",
     guard: () => "run",
-    async apply(detection, { ctx, reporter }) {
+    async apply(detection, { ctx }) {
       const fs = await getFs();
       const rendered = await renderAuthTemplate(
         ctx,
@@ -29,7 +29,6 @@ export function authClientTask(
       );
 
       if (!detection.hasAuthClient) {
-        reporter.note("Creating missing auth client...");
         await writeTrackedFile(ctx, detection.authClientPath, rendered);
         return { status: "applied", messages: ["Created lib/auth-client"] };
       }
@@ -40,7 +39,6 @@ export function authClientTask(
       );
 
       if (existingContent.trim().length === 0) {
-        reporter.note("Replacing empty auth client...");
         await writeTrackedFile(ctx, detection.authClientPath, rendered);
         return { status: "applied", messages: ["Replaced empty lib/auth-client"] };
       }

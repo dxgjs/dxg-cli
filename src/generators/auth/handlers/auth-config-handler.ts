@@ -21,7 +21,7 @@ export function authConfigTask(
   return {
     name: "auth-config",
     guard: () => "run",
-    async apply(detection, { ctx, reporter }) {
+    async apply(detection, { ctx }) {
       const fs = await getFs();
       const rendered = await renderAuthTemplate(
         ctx,
@@ -31,7 +31,6 @@ export function authConfigTask(
       );
 
       if (!detection.hasAuthConfig) {
-        reporter.note("Creating missing auth configuration...");
         await writeTrackedFile(ctx, detection.authConfigPath, rendered);
         return { status: "applied", messages: ["Created lib/auth"] };
       }
@@ -42,7 +41,6 @@ export function authConfigTask(
       );
 
       if (existingContent.trim().length === 0) {
-        reporter.note("Replacing empty auth configuration...");
         await writeTrackedFile(ctx, detection.authConfigPath, rendered);
         return { status: "applied", messages: ["Replaced empty lib/auth"] };
       }

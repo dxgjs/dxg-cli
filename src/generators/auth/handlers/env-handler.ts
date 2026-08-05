@@ -15,13 +15,12 @@ export function envTask(): GeneratorTask<BetterAuthDetectionResult> {
   return {
     name: "env",
     guard: () => "run",
-    async apply(_detection, { ctx, reporter }) {
+    async apply(_detection, { ctx }) {
       const fs = await getFs();
       const envPath = path.join(ctx.rootPath, ".env.example");
       const newVars = await getEnvVars();
 
       if (!(await fs.pathExists(envPath))) {
-        reporter.note("Creating missing environment template...");
         await writeTrackedFile(ctx, envPath, newVars.join("\n") + "\n");
         return { status: "applied", messages: ["Created .env.example"] };
       }

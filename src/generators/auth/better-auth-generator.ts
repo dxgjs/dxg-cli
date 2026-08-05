@@ -37,13 +37,17 @@ export class BetterAuthGenerator {
     context: ProjectContext,
     reporter: StepReporter,
   ): Promise<void> {
+    reporter.note("Checking existing Better Auth installation...");
+
     const detection = await detectBetterAuth(context, reporter);
 
-    reporter.note(
-      detection.hasDependencies
-        ? "Better Auth detected. Verifying configuration..."
-        : "No Better Auth installation detected. Installing...",
-    );
+    if (detection.hasDependencies) {
+      reporter.note("Better Auth detected.");
+      reporter.note("Verifying configuration...");
+    } else {
+      reporter.note("No Better Auth installation detected.");
+      reporter.note("Installing Better Auth...");
+    }
 
     const resolved = await resolvePaths(context);
     const authPaths = toAuthPaths(resolved, context.rootPath);

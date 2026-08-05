@@ -22,7 +22,7 @@ export class TailwindGenerator {
     const config = context.config.generators?.tailwind;
     const requestedVersion = options.version ?? config?.version ?? "v4";
 
-    reporter.note("Checking existing Tailwind installation...");
+    reporter.note("Checking existing Tailwind CSS installation...");
 
     const detection = await detectTailwind(context);
 

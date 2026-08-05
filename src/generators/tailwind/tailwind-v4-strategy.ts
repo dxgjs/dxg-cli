@@ -53,8 +53,7 @@ export class TailwindV4Strategy {
     return {
       name: "postcss-config",
       guard: () => "run",
-      async apply(_detection, { ctx, reporter }) {
-        reporter.note("Creating PostCSS configuration...");
+      async apply(_detection, { ctx }) {
         const content = await loadTemplate("postcss-v4.js.tpl");
         await writeFile(ctx, "postcss.config.mjs", content);
         return { status: "applied", messages: ["Created postcss.config.mjs"] };
@@ -67,8 +66,7 @@ export class TailwindV4Strategy {
     return {
       name: "css-imports",
       guard: () => "run",
-      async apply(detection, { ctx, reporter }) {
-        reporter.note("Configuring global styles...");
+      async apply(detection, { ctx }) {
         return addV4Imports(ctx, detection, loadTemplate);
       },
     };

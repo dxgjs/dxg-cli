@@ -22,7 +22,7 @@ export function formComponentTask(
   return {
     name: formName,
     guard: () => "run",
-    async apply(detection, { ctx, reporter }) {
+    async apply(detection, { ctx }) {
       const present =
         formName === "sign-in-form"
           ? detection.hasSignInForm
@@ -41,7 +41,6 @@ export function formComponentTask(
         return { status: "verified", messages: [] };
       }
 
-      reporter.note(`Creating ${formName}...`);
       const rendered = await renderAuthTemplate(
         ctx,
         paths,

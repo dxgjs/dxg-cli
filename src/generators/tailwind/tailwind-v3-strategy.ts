@@ -53,7 +53,6 @@ export class TailwindV3Strategy {
       name: "config-file",
       guard: () => "run",
       async apply(_detection, { ctx, reporter }) {
-        reporter.note("Creating Tailwind configuration...");
         await runTailwindInit(ctx, reporter);
         return { status: "applied", messages: ["Created tailwind.config.js"] };
       },
@@ -64,8 +63,7 @@ export class TailwindV3Strategy {
     return {
       name: "css-directives",
       guard: () => "run",
-      async apply(detection, { ctx, reporter }) {
-        reporter.note("Configuring global styles...");
+      async apply(detection, { ctx }) {
         return addV3Directives(ctx, detection);
       },
     };

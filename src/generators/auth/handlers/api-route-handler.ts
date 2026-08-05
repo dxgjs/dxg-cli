@@ -18,8 +18,7 @@ export function apiRouteTask(
       detection.hasApiRoute
         ? { satisfied: "API route handler already exists" }
         : "run",
-    async apply(detection, { ctx, reporter }) {
-      reporter.note("Creating API route handler...");
+    async apply(detection, { ctx }) {
       const rendered = await renderAuthTemplate(
         ctx,
         paths,

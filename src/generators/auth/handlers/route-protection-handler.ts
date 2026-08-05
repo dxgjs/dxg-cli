@@ -47,9 +47,6 @@ export function routeProtectionTask(
           description: `${path.basename(detection.proxyFilePath)} already exists`,
         });
       } else {
-        reporter.note(
-          `Creating ${path.basename(detection.proxyFilePath)}...`,
-        );
         await writeTrackedFile(
           ctx,
           detection.proxyFilePath,
@@ -68,9 +65,6 @@ export function routeProtectionTask(
           description: `${path.basename(detection.authRoutesPath)} already exists`,
         });
       } else {
-        reporter.note(
-          `Creating ${path.basename(detection.authRoutesPath)}...`,
-        );
         await writeTrackedFile(
           ctx,
           detection.authRoutesPath,
@@ -85,9 +79,6 @@ export function routeProtectionTask(
           description: `${path.basename(detection.generateRoutesPath)} already exists`,
         });
       } else {
-        reporter.note(
-          `Creating ${path.basename(detection.generateRoutesPath)}...`,
-        );
         await writeTrackedFile(
           ctx,
           detection.generateRoutesPath,
