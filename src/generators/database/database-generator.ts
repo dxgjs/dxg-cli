@@ -1,23 +1,31 @@
 // Database generator — Orchestrator
 // Supports Prisma (default) and Drizzle (future)
 
-import path from "node:path";
 import type { ProjectContext } from "../../core/context/types";
-import { recordOperation, withSkipScope } from "../../core/context/builder";
-import { writeTrackedFile } from "../../core/fs/write-tracked-file";
-import { installDependencies } from "../../installers/dependency-installer";
 import type {
   DatabaseGeneratorOptions,
   DatabaseProvider,
+  DatabaseDetectionResult,
   ORMProvider,
 } from "./types";
 import type { ORMAdapter } from "./orm/types";
 import { prismaAdapter } from "./orm/prisma";
 import { PackageManagerService } from "../../services/package-manager/package-manager-service";
-import { injectSeedConfig } from "./orm/prisma/seed-config";
 import type { StepReporter } from "../../core/pipeline/reporter";
 import { CliError } from "../../core/errors";
 import { terminal } from "../../core/terminal";
+import { runTasks } from "../../core/task/run-tasks";
+import type { GeneratorTask } from "../../core/task/types";
+import {
+  installTask,
+  initializeTask,
+  tsxTask,
+  seedConfigTask,
+  validateSchemaTask,
+  generateClientTask,
+  seedFileTask,
+  scriptsTask,
+} from "./tasks";
 
 export class DatabaseGenerator {
   private getAdapter(orm: ORMProvider): ORMAdapter {
@@ -77,215 +85,88 @@ export class DatabaseGenerator {
         reporter.note(`${adapter.name} detected.`);
       }
 
-      // --force mode: regenerate everything
-      if (context.force) {
-        reporter.note("Regenerating configuration...");
-        await this.forceRegenerate(context, reporter, adapter, provider, seed);
-        return;
-      }
-
-      reporter.note("Verifying configuration...");
-
-      await this.repair(context, reporter, adapter, detection, provider, seed);
-
-      return;
-    }
-
-    reporter.note(`No ${adapter.name} installation detected.`);
-    reporter.note(`Installing ${adapter.name}...`);
-
-    await this.freshInstall(context, reporter, adapter, provider, seed);
-  }
-
-  private async forceRegenerate(
-    context: ProjectContext,
-    reporter: StepReporter,
-    adapter: ORMAdapter,
-    provider: DatabaseProvider,
-    seed: boolean,
-  ): Promise<void> {
-    await adapter.install(context, provider, reporter);
-
-    reporter.note("Regenerating Prisma schema...");
-    await adapter.initialize(context, provider, reporter);
-
-    if (seed) {
-      await injectSeedConfig(context);
-
-      // Ensure tsx is installed
-      const detection = await adapter.detect(context);
-      if (!detection.hasTsx) {
-        await installDependencies(
-          [{ name: "tsx", version: "latest", dev: true }],
-          context,
-          reporter,
-        );
-      }
-    }
-
-    reporter.note("Regenerating Prisma client...");
-    await adapter.generateClient(context, provider, reporter);
-
-    const caveat = adapter.caveat(provider);
-    if (caveat) {
-      reporter.warn(caveat);
-    }
-
-    if (seed) {
-      const seedPath = path.join(
-        context.rootPath,
-        "prisma",
-        `seed.${context.language === "typescript" ? "ts" : "js"}`,
+      reporter.note(
+        context.force
+          ? "Regenerating configuration..."
+          : "Verifying configuration...",
       );
-      reporter.note("Regenerating seed file...");
-      const seedContent = await adapter.getSeedTemplate(context);
-      await this.createFile(context, seedPath, seedContent);
-    }
-
-    reporter.note("Adding scripts to package.json...");
-    await adapter.addScripts(context);
-  }
-
-  private async repair(
-    context: ProjectContext,
-    reporter: StepReporter,
-    adapter: ORMAdapter,
-    detection: Awaited<ReturnType<ORMAdapter["detect"]>>,
-    provider: DatabaseProvider,
-    seed: boolean,
-  ): Promise<string[]> {
-    const repairs: string[] = [];
-
-    // When `--seed` drove this repair on an already-configured database, the
-    // base pieces (deps, schema, client, scripts) were set up by the earlier
-    // `dxg add database` — their "already there" skips are out-of-scope for a
-    // `--seed` run and must not bury the actual seed work. Bare `dxg add
-    // database` (seed === false) leaves the scope undefined, so its base
-    // verification skips stay visible, as before. See withSkipScope.
-    const base = <T>(fn: () => Promise<T>): Promise<T> =>
-      seed ? withSkipScope(context, "out-of-scope", fn) : fn();
-
-    await base(() => adapter.install(context, provider, reporter));
-
-    if (!detection.hasSchema && !detection.hasConfig) {
-      reporter.note("Initializing Prisma...");
-      await adapter.initialize(context, provider, reporter);
-      const newDetection = await adapter.detect(context);
-      detection = newDetection;
-      repairs.push("Initialized Prisma");
-    }
-
-    if (seed && !detection.hasTsx) {
-      await installDependencies(
-        [{ name: "tsx", version: "latest", dev: true }],
-        context,
-        reporter,
-      );
-    }
-
-    if (seed) {
-      await injectSeedConfig(context);
-    }
-
-    const schemaMsg = await base(() =>
-      adapter.validateSchema(
-        context,
-        provider,
-        detection.schemaPath,
-        reporter,
-      ),
-    );
-    if (schemaMsg) repairs.push(schemaMsg);
-
-    if (!detection.hasClient) {
-      await adapter.generateClient(context, provider, reporter);
-
-      const caveat = adapter.caveat(provider);
-      if (caveat) {
-        reporter.warn(caveat);
-      }
-
-      repairs.push("Created Prisma client");
     } else {
-      await base(async () =>
-        recordOperation(context, {
-          type: "skip",
-          description: "Prisma client already exists",
-        }),
-      );
+      reporter.note(`No ${adapter.name} installation detected.`);
+      reporter.note(`Installing ${adapter.name}...`);
     }
 
-    if (seed) {
-      if (!detection.hasSeed) {
-        const seedContent = await adapter.getSeedTemplate(context);
-        await this.createFile(context, detection.seedPath, seedContent);
-        repairs.push("Created seed file");
-      } else {
-        // Seed file skip stays visible: the user explicitly asked about seed.
-        recordOperation(context, {
-          type: "skip",
-          description: "Seed file already exists",
-        });
-      }
-    }
-
-    await base(() => adapter.addScripts(context));
-
-    return repairs;
+    const tasks = this.buildTasks(context, adapter, provider, seed, detection);
+    await runTasks(tasks, detection, { ctx: context, reporter });
   }
 
-  private async freshInstall(
+  /**
+   * Assemble the ordered database task list. One list drives all three former
+   * flows (fresh / repair / force) — flow control now lives in which tasks are
+   * included and how they are roled:
+   *
+   *   install → [initialize] → [tsx] → [seed-config] → [validate]
+   *   → generate-client → [seed-file] → scripts
+   *
+   * `initialize` is included only when a fresh init is due; `tsx` only under
+   * --seed when tsx is missing; `seed-config`/`seed-file` only under --seed;
+   * `validate` is skipped under --force (which rewrites the schema).
+   *
+   * On a `--seed` run against an already-configured database, the base pieces
+   * belong to the parent `dxg add database`, so they are tagged `precondition`
+   * → their "already there" skips are out-of-scope (hidden). Bare / fresh /
+   * force runs leave the base `primary`, keeping self-heal skips visible.
+   */
+  private buildTasks(
     context: ProjectContext,
-    reporter: StepReporter,
     adapter: ORMAdapter,
     provider: DatabaseProvider,
     seed: boolean,
-  ): Promise<void> {
-    await adapter.install(context, provider, reporter);
+    detection: DatabaseDetectionResult,
+  ): Array<GeneratorTask<DatabaseDetectionResult>> {
+    const force = context.force;
+    const isConfigured = detection.isConfigured;
 
-    reporter.note("Initializing...");
-    await adapter.initialize(context, provider, reporter);
+    const subflagSeed = isConfigured && !force && seed;
+    const baseRole: GeneratorTask["role"] = subflagSeed
+      ? "precondition"
+      : "primary";
+    const asBase = (
+      task: GeneratorTask<DatabaseDetectionResult>,
+    ): GeneratorTask<DatabaseDetectionResult> => ({ ...task, role: baseRole });
 
-    if (seed) {
-      const detection = await adapter.detect(context);
-      if (!detection.hasTsx) {
-        await installDependencies(
-          [{ name: "tsx", version: "latest", dev: true }],
-          context,
-          reporter,
-        );
-      }
-      await injectSeedConfig(context);
+    // Initialize on a fresh install, on --force, or on a repair whose schema
+    // and config are both missing.
+    const runInitialize =
+      !isConfigured ||
+      force ||
+      (!detection.hasSchema && !detection.hasConfig);
+
+    const tasks: Array<GeneratorTask<DatabaseDetectionResult>> = [
+      asBase(installTask(adapter, provider)),
+    ];
+
+    if (runInitialize) {
+      tasks.push(asBase(initializeTask(adapter, provider)));
     }
 
-    const detection = await adapter.detect(context);
-    await adapter.validateSchema(
-      context,
-      provider,
-      detection.schemaPath,
-      reporter,
-    );
+    // Seed's own work is always primary (the user asked for seed), so it stays
+    // visible even on a sub-flag run.
+    if (seed && !detection.hasTsx) tasks.push(tsxTask());
+    if (seed) tasks.push(seedConfigTask());
 
-    await adapter.generateClient(context, provider, reporter);
-
-    const caveat = adapter.caveat(provider);
-    if (caveat) {
-      reporter.warn(caveat);
+    if (!force) {
+      tasks.push(asBase(validateSchemaTask(adapter, provider)));
     }
 
-    if (seed) {
-      const seedPath = path.join(
-        context.rootPath,
-        "prisma",
-        `seed.${context.language === "typescript" ? "ts" : "js"}`,
-      );
-      reporter.note("Creating seed file...");
-      const seedContent = await adapter.getSeedTemplate(context);
-      await this.createFile(context, seedPath, seedContent);
-    }
+    tasks.push(asBase(generateClientTask(adapter, provider, isConfigured)));
 
-    reporter.note("Adding scripts to package.json...");
-    await adapter.addScripts(context);
+    if (seed) tasks.push(seedFileTask(adapter, isConfigured));
+
+    // Fresh / force announce the scripts step; a plain repair stays quiet so a
+    // re-run against a configured project doesn't print "Adding scripts...".
+    tasks.push(asBase(scriptsTask(adapter, !isConfigured || force)));
+
+    return tasks;
   }
 
   public printNextSteps(
@@ -397,13 +278,5 @@ export class DatabaseGenerator {
       const cmd = args.join(" ");
       terminal.list([`${cmd}        ${desc}`], 2);
     }
-  }
-
-  private async createFile(
-    context: ProjectContext,
-    filePath: string,
-    content: string,
-  ): Promise<void> {
-    await writeTrackedFile(context, filePath, content);
   }
 }

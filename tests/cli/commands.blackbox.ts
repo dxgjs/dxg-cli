@@ -180,6 +180,162 @@ describe("CLI commands on a temp Next.js project", () => {
   });
 });
 
+describe("Database generator operation sequences (characterization)", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    await Promise.all(cleanups.splice(0).map((fn) => fn()));
+  });
+
+  async function project(): Promise<string> {
+    const { dir, cleanup } = await scaffoldNextProject();
+    cleanups.push(cleanup);
+    return dir;
+  }
+
+  function ops(result: RunResult): Array<[string, string]> {
+    const parsed = JSON.parse(result.stdout);
+    return parsed.operations.map((o: { type: string; description: string }) => [
+      o.type,
+      o.description,
+    ]);
+  }
+
+  it("fresh: unconfigured project emits 7 installs + create client + modify scripts", async () => {
+    const dir = await project();
+    const result = await runCli(
+      ["add", "database", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["install", "Would install @prisma/client"],
+      ["install", "Would install @prisma/adapter-pg"],
+      ["install", "Would install pg"],
+      ["install", "Would install dotenv"],
+      ["install", "Would install prisma (dev)"],
+      ["install", "Would install @types/node (dev)"],
+      ["install", "Would install @types/pg (dev)"],
+      ["create", "Would create lib\\prisma.ts"],
+      ["modify", "Would add Prisma scripts to package.json"],
+    ]);
+  });
+
+  it("fresh+seed: adds tsx install + seed file + seed config on top of fresh", async () => {
+    const dir = await project();
+    const result = await runCli(
+      ["add", "database", "--seed", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["install", "Would install @prisma/client"],
+      ["install", "Would install @prisma/adapter-pg"],
+      ["install", "Would install pg"],
+      ["install", "Would install dotenv"],
+      ["install", "Would install prisma (dev)"],
+      ["install", "Would install @types/node (dev)"],
+      ["install", "Would install @types/pg (dev)"],
+      ["install", "Would install tsx (dev)"],
+      ["create", "Would create lib\\prisma.ts"],
+      ["create", "Would create prisma\\seed.ts"],
+      ["modify", "Would add Prisma scripts to package.json"],
+    ]);
+  });
+
+  it("repair: configured project emits only verification skips (7 deps + schema + client + scripts)", async () => {
+    const dir = await project();
+    await configurePrisma(dir);
+
+    const result = await runCli(
+      ["add", "database", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "@prisma/client already installed"],
+      ["skip", "@prisma/adapter-pg already installed"],
+      ["skip", "pg already installed"],
+      ["skip", "dotenv already installed"],
+      ["skip", "prisma (dev) already installed"],
+      ["skip", "@types/node (dev) already installed"],
+      ["skip", "@types/pg (dev) already installed"],
+      ["skip", "prisma/schema.prisma already configured"],
+      ["skip", "Prisma client already exists"],
+      ["skip", "Prisma scripts already configured"],
+    ]);
+  });
+
+  it("repair+seed: suppresses base skips (out-of-scope), shows only tsx + seed work", async () => {
+    const dir = await project();
+    await configurePrisma(dir);
+
+    const result = await runCli(
+      ["add", "database", "--seed", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    // The 7 dep skips, schema skip, client skip, and scripts skip are all
+    // out-of-scope (done by the parent `add database`) and filtered from JSON.
+    expect(ops(result)).toEqual([
+      ["install", "Would install tsx (dev)"],
+      ["create", "Would create prisma\\seed.ts"],
+    ]);
+  });
+
+  it("force: configured project regenerates client, skips validate + scripts", async () => {
+    const dir = await project();
+    await configurePrisma(dir);
+
+    const result = await runCli(
+      ["add", "database", "--force", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "@prisma/client already installed"],
+      ["skip", "@prisma/adapter-pg already installed"],
+      ["skip", "pg already installed"],
+      ["skip", "dotenv already installed"],
+      ["skip", "prisma (dev) already installed"],
+      ["skip", "@types/node (dev) already installed"],
+      ["skip", "@types/pg (dev) already installed"],
+      ["create", "Would create lib\\prisma.ts"],
+      ["skip", "Prisma scripts already configured"],
+    ]);
+  });
+
+  it("force+seed: force fresh + tsx + seed file, skips scripts", async () => {
+    const dir = await project();
+    await configurePrisma(dir);
+
+    const result = await runCli(
+      ["add", "database", "--force", "--seed", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "@prisma/client already installed"],
+      ["skip", "@prisma/adapter-pg already installed"],
+      ["skip", "pg already installed"],
+      ["skip", "dotenv already installed"],
+      ["skip", "prisma (dev) already installed"],
+      ["skip", "@types/node (dev) already installed"],
+      ["skip", "@types/pg (dev) already installed"],
+      ["install", "Would install tsx (dev)"],
+      ["create", "Would create lib\\prisma.ts"],
+      ["create", "Would create prisma\\seed.ts"],
+      ["skip", "Prisma scripts already configured"],
+    ]);
+  });
+});
+
 describe("CLI preconditions", () => {
   it("fails cleanly outside a supported framework", async () => {
     // os.tmpdir() itself has no package.json / next config — not a project.
