@@ -12,6 +12,7 @@ import type { StepReporter } from "../../core/pipeline/reporter";
 import type { GeneratorTask } from "../../core/task/types";
 import { runTasks } from "../../core/task/run-tasks";
 import { installDependencies } from "../../installers/dependency-installer";
+import type { Dependency } from "../../installers/types";
 import { resolvePaths } from "../../core/path-resolver";
 import {
   detectBetterAuth,
@@ -30,6 +31,7 @@ import {
   BETTER_AUTH_SCAFFOLDS,
   scaffoldTask,
   collectShadcnRequirements,
+  collectNpmDependencies,
 } from "./scaffolding";
 
 const BETTER_AUTH_DEPENDENCIES = [{ name: "better-auth", version: "latest" }];
@@ -79,9 +81,19 @@ export class BetterAuthGenerator {
         BETTER_AUTH_SCAFFOLDS["sign-in-form"],
         BETTER_AUTH_SCAFFOLDS["sign-up-form"],
       ];
+
+      // Install npm dependencies required by the scaffolds (if any)
+      const npmDeps = collectNpmDependencies(scaffolds);
+      if (npmDeps.length > 0) {
+        tasks.push(npmDependenciesTask(npmDeps));
+      }
+
+      // Render the scaffold templates
       for (const scaffold of scaffolds) {
         tasks.push(scaffoldTask(authPaths, scaffold));
       }
+
+      // Install shadcn/ui components required by the scaffolds
       tasks.push(
         shadcnComponentsTask(collectShadcnRequirements(scaffolds)),
       );
@@ -144,6 +156,22 @@ function shadcnComponentsTask(requirements: string[]): AuthTask {
         "../ui/shadcn-components"
       );
       await installShadcnComponents(requirements, ctx, reporter);
+      return { status: "applied", messages: [] };
+    },
+  };
+}
+
+/**
+ * Factory that creates an npm dependencies task for the given requirements.
+ * Installs npm packages needed by the scaffolds (e.g. a chart component scaffold
+ * might require recharts, a date-picker might require date-fns).
+ */
+function npmDependenciesTask(dependencies: Dependency[]): AuthTask {
+  return {
+    name: "npm-dependencies",
+    guard: () => "run",
+    async apply(_detection, { ctx, reporter }) {
+      await installDependencies(dependencies, ctx, reporter);
       return { status: "applied", messages: [] };
     },
   };

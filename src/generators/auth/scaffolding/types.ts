@@ -1,10 +1,12 @@
 // Component scaffolding types for Better Auth generator.
 //
 // Generalizes the form-component pattern to support arbitrary component
-// templates (single files or directory trees) with their shadcn/ui dependencies.
-// Adding a new scaffold is now a data entry in the registry, not a new handler.
+// templates (single files or directory trees) with their shadcn/ui dependencies
+// and npm dependencies. Adding a new scaffold is now a data entry in the
+// registry, not a new handler.
 
 import type { BetterAuthDetectionResult } from "../../../detectors/features/better-auth-detector";
+import type { Dependency } from "../../../installers/types";
 
 /**
  * A single-file component scaffold: one template → one destination file.
@@ -28,6 +30,8 @@ export interface SingleFileScaffold {
   existsCheck: (detection: BetterAuthDetectionResult) => boolean;
   /** Optional shadcn/ui components this scaffold requires. */
   shadcnRequirements?: string[];
+  /** Optional npm dependencies this scaffold requires. */
+  dependencies?: Dependency[];
 }
 
 /**
@@ -51,6 +55,7 @@ export interface DirectoryScaffold {
    */
   existsCheck: (detection: BetterAuthDetectionResult) => boolean;
   shadcnRequirements?: string[];
+  dependencies?: Dependency[];
 }
 
 export type ComponentScaffold = SingleFileScaffold | DirectoryScaffold;

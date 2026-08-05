@@ -11,4 +11,7 @@ export type {
 } from "./types";
 export { BETTER_AUTH_SCAFFOLDS } from "./registry";
 export { scaffoldTask } from "./scaffold-handler";
-export { collectShadcnRequirements } from "./requirements";
+export {
+  collectShadcnRequirements,
+  collectNpmDependencies,
+} from "./requirements";
