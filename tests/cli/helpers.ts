@@ -180,6 +180,23 @@ export async function addGlobalCss(
 }
 
 /**
+ * Mark a scaffolded project as already having shadcn/ui initialized by writing
+ * a minimal components.json at the root — the sole file detectShadcn keys off.
+ * Mirrors what an earlier `dxg add ui` leaves, so a follow-up run is a repair.
+ */
+export async function configureShadcn(dir: string): Promise<void> {
+  await writeFile(
+    path.join(dir, "components.json"),
+    JSON.stringify(
+      { style: "default", aliases: { ui: "@/components/ui" } },
+      null,
+      2,
+    ),
+    "utf-8",
+  );
+}
+
+/**
  * Extend a scaffolded project with a fully-configured Tailwind v4 (CSS-first)
  * setup: v4 deps, a postcss.config.mjs referencing @tailwindcss/postcss, and a
  * globals.css that already imports tailwindcss + tw-animate-css. Mirrors what

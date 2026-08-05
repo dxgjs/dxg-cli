@@ -1,12 +1,14 @@
-// shadcn/ui generator
-// Initializes shadcn/ui in Next.js projects
-// Aligned with detect → verify/repair → fresh install doctrine
+// shadcn/ui generator — orchestrator
+// Owns detection, the branch-specific notes, and dispatch of the single
+// `init-shadcn` task through `runTasks`. The init/regenerate/self-heal-skip
+// logic lives in that task (see ./tasks), so shadcn/ui follows the same
+// GeneratorTask ecosystem as auth, database, and tailwind.
 
 import type { ProjectContext } from "../../core/context/types";
-import { recordOperation } from "../../core/context/builder";
-import { PackageManagerService } from "../../services/package-manager/package-manager-service";
 import { detectShadcn } from "../../detectors/features/shadcn-detector";
 import type { StepReporter } from "../../core/pipeline/reporter";
+import { runTasks } from "../../core/task/run-tasks";
+import { initShadcnTask } from "./tasks";
 
 export class UiGenerator {
   async generate(
@@ -20,83 +22,18 @@ export class UiGenerator {
     if (detection.initialized) {
       reporter.note("shadcn/ui detected.");
 
-      // Unlike BetterAuthGenerator/DatabaseGenerator/TailwindGenerator,
-      // this used to always return here regardless of --force, making
-      // `dxg add ui --force` a silent no-op on a project that already had
-      // shadcn/ui initialized. See the CLI UX audit (C2) for the reasoning.
-      if (!context.force) {
-        recordOperation(context, {
-          type: "skip",
-          description: "shadcn/ui already exists",
-        });
-        return;
+      // Unlike a plain repair, `dxg add ui --force` regenerates instead of
+      // being a silent no-op on a project that already has shadcn/ui (see the
+      // CLI UX audit, C2). The task's guard makes the !force case a self-heal
+      // skip; only announce the regenerate when we will actually do it.
+      if (context.force) {
+        reporter.note("Regenerating shadcn/ui configuration...");
       }
-
-      reporter.note("Regenerating shadcn/ui configuration...");
-
-      if (context.mode === "dry-run") {
-        recordOperation(context, {
-          type: "regenerate",
-          description: "Would regenerate shadcn/ui configuration",
-        });
-        return;
-      }
-
-      // `-f`/`--force` is shadcn/ui's own flag to overwrite an existing
-      // components.json instead of prompting/aborting on one.
-      await this.runShadcnInit(context, ["shadcn@latest", "init", "-d", "-f"], {
-        type: "regenerate",
-        description: "shadcn/ui configuration regenerated",
-      });
-      return;
+    } else {
+      reporter.note("No shadcn/ui installation detected.");
+      reporter.note("Initializing shadcn/ui...");
     }
 
-    reporter.note("No shadcn/ui installation detected.");
-    reporter.note("Initializing shadcn/ui...");
-
-    if (context.mode === "dry-run") {
-      recordOperation(context, {
-        type: "create",
-        description: "Would run: shadcn@latest init -d",
-      });
-      return;
-    }
-
-    await this.runShadcnInit(context, ["shadcn@latest", "init", "-d"], {
-      type: "create",
-      description: "shadcn/ui initialized",
-    });
-  }
-
-  private async runShadcnInit(
-    context: ProjectContext,
-    args: string[],
-    successOperation: { type: "create" | "regenerate"; description: string },
-  ): Promise<void> {
-    try {
-      const pm = new PackageManagerService();
-      await pm.execute(args, {
-        cwd: context.rootPath,
-        packageManager: context.packageManager.name,
-      });
-
-      recordOperation(context, successOperation);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-
-      recordOperation(context, {
-        type: "error",
-        description: `Failed to initialize shadcn/ui: ${message}`,
-        error: error instanceof Error ? error : new Error(message),
-      });
-
-      // Re-throw unchanged rather than wrapping again: the pipeline
-      // runner already prefixes this with "Pipeline step X failed: "
-      // (see core/pipeline/runner.ts), and error.message already
-      // describes the underlying command failure (see
-      // PackageManagerService.wrapExecError) — adding a third "Failed
-      // to..." layer on top just makes the final message harder to read.
-      throw error instanceof Error ? error : new Error(message);
-    }
+    await runTasks([initShadcnTask], detection, { ctx: context, reporter });
   }
 }

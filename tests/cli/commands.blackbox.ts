@@ -5,6 +5,7 @@ import {
   runCli,
   scaffoldNextProject,
   configurePrisma,
+  configureShadcn,
   configureTailwindV3,
   configureTailwindV4,
   type RunResult,
@@ -428,6 +429,93 @@ describe("Tailwind generator operation sequences (characterization)", () => {
       ["skip", "postcss (dev) already installed"],
       ["skip", "autoprefixer (dev) already installed"],
       ["skip", "tailwindcss-animate already installed"],
+    ]);
+  });
+});
+
+describe("UI generator operation sequences (characterization)", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    await Promise.all(cleanups.splice(0).map((fn) => fn()));
+  });
+
+  async function project(): Promise<string> {
+    const { dir, cleanup } = await scaffoldNextProject();
+    cleanups.push(cleanup);
+    return dir;
+  }
+
+  function ops(result: RunResult): Array<[string, string]> {
+    const parsed = JSON.parse(result.stdout);
+    return parsed.operations.map((o: { type: string; description: string }) => [
+      o.type,
+      o.description,
+    ]);
+  }
+
+  // `add ui` resolves Tailwind as a dependency first, so every sequence below
+  // is prefixed by that dependency step's output. The prefix is constant and
+  // owned by the tailwind path — these goldens pin the shadcn/ui generator's
+  // own ops (init / skip / regenerate / component installs) that follow it.
+  it("fresh: unconfigured project would run shadcn init", async () => {
+    const dir = await project();
+    const result = await runCli(["add", "ui", "--dry-run", "--json"], dir);
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "Set up Tailwind CSS (--force not passed)"],
+      ["create", "Would run: shadcn@latest init -d"],
+    ]);
+  });
+
+  it("repair: initialized project (no --force) emits the self-heal skip", async () => {
+    const dir = await project();
+    await configureShadcn(dir);
+
+    const result = await runCli(["add", "ui", "--dry-run", "--json"], dir);
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "Set up Tailwind CSS (--force not passed)"],
+      ["skip", "shadcn/ui already exists"],
+    ]);
+  });
+
+  it("force: initialized project (--force) would regenerate the config", async () => {
+    const dir = await project();
+    await configureShadcn(dir);
+
+    const result = await runCli(
+      ["add", "ui", "--force", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["install", "Would install tw-animate-css"],
+      ["install", "Would install tailwindcss (dev)"],
+      ["install", "Would install @tailwindcss/postcss (dev)"],
+      ["create", "Would create postcss.config.mjs"],
+      ["create", "Would create app\\globals.css"],
+      ["regenerate", "Would regenerate shadcn/ui configuration"],
+    ]);
+  });
+
+  it("components: initialized project would install the requested component after init skip", async () => {
+    const dir = await project();
+    await configureShadcn(dir);
+
+    const result = await runCli(
+      ["add", "ui", "--components", "button", "--dry-run", "--json"],
+      dir,
+    );
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "Set up Tailwind CSS (--force not passed)"],
+      ["skip", "shadcn/ui already exists"],
+      ["skip", "Would install button (shadcn/ui)"],
     ]);
   });
 });

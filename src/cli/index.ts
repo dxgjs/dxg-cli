@@ -454,15 +454,24 @@ add
       }
       const components = [...new Set(raw)];
       if (components.length > 0) {
-        const { installShadcnComponents } =
-          await import("../generators/ui/shadcn-components");
+        const { addComponentsTask } = await import(
+          "../generators/ui/tasks"
+        );
+        const { runTasks } = await import("../core/task/run-tasks");
+        const { detectShadcn } = await import(
+          "../detectors/features/shadcn-detector"
+        );
         const { createStepReporter } =
           await import("../core/pipeline/reporter");
         const reporter = createStepReporter({
           verbose: ctx.verbose,
           silent: ctx.silent,
         });
-        await installShadcnComponents(components, ctx, reporter);
+        const detection = await detectShadcn(ctx);
+        await runTasks([addComponentsTask(components)], detection, {
+          ctx,
+          reporter,
+        });
       }
     }
 
