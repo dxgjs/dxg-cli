@@ -66,6 +66,24 @@ export class PackageManagerCommands {
     }
   }
 
+  /**
+   * Returns the script runner prefix for invoking package.json scripts
+   * (e.g. "pnpm run", "yarn", "bun run", "npm run"). Use this when
+   * constructing script values that invoke other scripts, like pre-hooks.
+   */
+  scriptRunner(): string {
+    switch (this.pm) {
+      case "bun":
+        return "bun run";
+      case "yarn":
+        return "yarn";
+      case "pnpm":
+        return "pnpm run";
+      default:
+        return "npm run";
+    }
+  }
+
   private getInstallVerb(): string[] {
     switch (this.pm) {
       case "pnpm":

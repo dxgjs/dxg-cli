@@ -14,6 +14,7 @@ import { writeTrackedFile } from "../../../core/fs/write-tracked-file";
 import { addPackageScripts } from "../../../core/package-json/scripts";
 import { installDependencies } from "../../../installers/dependency-installer";
 import { PackageManagerService } from "../../../services/package-manager/package-manager-service";
+import { PackageManagerCommands } from "../../../services/package-manager/commands";
 import type { PackageManager } from "../../../services/package-manager/types";
 import type { ProjectContext } from "../../../core/context/types";
 import type { ResolvedPaths } from "../../../core/path-resolver";
@@ -159,16 +160,18 @@ async function addRouteProtectionScripts(
     ctx.rootPath,
     detection.generateRoutesPath,
   );
-  const pm = ctx.packageManager.name;
-  const runner =
-    pm === "bun" ? "bun run" : pm === "yarn" ? "yarn" : `${pm} run`;
+  const commands = new PackageManagerCommands(ctx.packageManager.name);
+  const runner = commands.scriptRunner();
 
   // Build the scripts to add. The pre<script> hooks are wired only when their
   // target lifecycle script exists — addPackageScripts then skips any that are
   // already present, so an existing routes:generate/predev/prebuild is left
   // untouched (and reported as "already configured" when nothing is new).
   const scripts: Record<string, string> = {
-    "routes:generate": buildScannerCommand(generateRoutesRel, pm),
+    "routes:generate": buildScannerCommand(
+      generateRoutesRel,
+      ctx.packageManager.name,
+    ),
   };
   const existing = packageJson.scripts ?? {};
   if (existing.dev && !existing.predev) {
