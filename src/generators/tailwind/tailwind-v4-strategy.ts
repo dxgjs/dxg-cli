@@ -1,13 +1,13 @@
 import path from "node:path";
 import type { ProjectContext } from "../../core/context/types";
-import type { StepReporter } from "../../core/pipeline/reporter";
-import type { detectTailwind } from "../../detectors/features/tailwind-detector";
+import type { TailwindDetectionResult } from "../../detectors/features/tailwind-detector";
+import type { GeneratorTask } from "../../core/task/types";
 import { installDependencies } from "../../installers/dependency-installer";
 import { getFs } from "../../utils/fs";
 import { writeTrackedFile } from "../../core/fs/write-tracked-file";
 import { TemplateEngine } from "../../core/templates/template-engine";
 
-type TailwindDetection = Awaited<ReturnType<typeof detectTailwind>>;
+type TailwindTask = GeneratorTask<TailwindDetectionResult>;
 
 // Dependencies for Tailwind v4 (CSS-first, no config file needed)
 export const TAILWIND_V4_DEPENDENCIES = [
@@ -18,106 +18,117 @@ export const TAILWIND_V4_DEPENDENCIES = [
 
 /**
  * Tailwind v4 strategy — CSS-first approach (no tailwind.config.js).
+ *
+ * Exposes an ordered GeneratorTask list that unifies the former install and
+ * repair paths: guards/inclusion drive the difference (postcss is created only
+ * when missing; the CSS import task self-heals in place). Each task reports what
+ * it did via TaskResult.messages, which the generator turns into the
+ * repaired/verified note.
  */
 export class TailwindV4Strategy {
-  async install(
-    context: ProjectContext,
-    reporter: StepReporter,
-    detection: TailwindDetection,
-  ): Promise<void> {
-    await installDependencies(TAILWIND_V4_DEPENDENCIES, context, reporter);
+  buildTasks(detection: TailwindDetectionResult): TailwindTask[] {
+    const tasks: TailwindTask[] = [this.installDepsTask()];
 
-    const POSTCSS_V4 = await this.loadTemplate("postcss-v4.js.tpl");
+    // PostCSS config is created only when absent — matches the old install
+    // (`if (!hasPostCSS)`) and repair (create-if-missing) behavior.
+    if (!detection.hasPostCSS) tasks.push(this.postcssTask());
 
-    if (!detection.hasPostCSS) {
-      reporter.note("Creating PostCSS configuration...");
-      await this.writeFile(context, "postcss.config.mjs", POSTCSS_V4);
-    }
-
-    reporter.note("Configuring global styles...");
-    await this.addV4Imports(context, detection);
+    tasks.push(this.cssImportsTask());
+    return tasks;
   }
 
-  async repair(
-    context: ProjectContext,
-    reporter: StepReporter,
-    detection: TailwindDetection,
-  ): Promise<string[]> {
-    const messages: string[] = [];
-    const fs = await getFs();
-
-    await installDependencies(TAILWIND_V4_DEPENDENCIES, context, reporter);
-
-    // Ensure PostCSS config exists
-    const postcssPath = path.join(context.rootPath, "postcss.config.mjs");
-    if (!(await fs.pathExists(postcssPath))) {
-      reporter.note("Creating missing PostCSS configuration...");
-      const POSTCSS_V4 = await this.loadTemplate("postcss-v4.js.tpl");
-      await this.writeFile(context, "postcss.config.mjs", POSTCSS_V4);
-      messages.push("Created postcss.config.mjs");
-    }
-
-    // Verify @import "tailwindcss" present in globals.css
-    if (detection.globalCssFile) {
-      const cssPath = path.join(context.rootPath, detection.globalCssFile);
-      if (await fs.pathExists(cssPath)) {
-        const content = await fs.readFile(cssPath, "utf-8");
-        if (!content.includes('@import "tailwindcss"')) {
-          messages.push("globals.css missing @import tailwindcss");
-          await this.addV4Imports(context, detection);
-        } else {
-          messages.push("globals.css imports verified");
-        }
-      }
-    }
-
-    return messages;
+  private installDepsTask(): TailwindTask {
+    return {
+      name: "install-deps",
+      guard: () => "run",
+      async apply(_detection, { ctx, reporter }) {
+        await installDependencies(TAILWIND_V4_DEPENDENCIES, ctx, reporter);
+        return { status: "applied", messages: [] };
+      },
+    };
   }
 
-  async writeFile(
-    context: ProjectContext,
-    relativePath: string,
-    content: string,
-  ): Promise<void> {
-    const fullPath = path.join(context.rootPath, relativePath);
-    await writeTrackedFile(context, fullPath, content);
+  private postcssTask(): TailwindTask {
+    const loadTemplate = this.loadTemplate.bind(this);
+    return {
+      name: "postcss-config",
+      guard: () => "run",
+      async apply(_detection, { ctx, reporter }) {
+        reporter.note("Creating PostCSS configuration...");
+        const content = await loadTemplate("postcss-v4.js.tpl");
+        await writeFile(ctx, "postcss.config.mjs", content);
+        return { status: "applied", messages: ["Created postcss.config.mjs"] };
+      },
+    };
+  }
+
+  private cssImportsTask(): TailwindTask {
+    const loadTemplate = this.loadTemplate.bind(this);
+    return {
+      name: "css-imports",
+      guard: () => "run",
+      async apply(detection, { ctx, reporter }) {
+        reporter.note("Configuring global styles...");
+        return addV4Imports(ctx, detection, loadTemplate);
+      },
+    };
   }
 
   private async loadTemplate(name: string): Promise<string> {
     const engine = new TemplateEngine();
     return engine.loadTemplate(`tailwind/${name}`);
   }
+}
 
-  private async addV4Imports(
-    context: ProjectContext,
-    detection: TailwindDetection,
-  ): Promise<void> {
-    const fs = await getFs();
-    const GLOBALS_CSS_V4 = await this.loadTemplate("globals-v4.css.tpl");
+/** Write a project-relative file through the tracked-write primitive. */
+async function writeFile(
+  context: ProjectContext,
+  relativePath: string,
+  content: string,
+): Promise<void> {
+  const fullPath = path.join(context.rootPath, relativePath);
+  await writeTrackedFile(context, fullPath, content);
+}
 
-    const cssRelPath = detection.globalCssFile ?? "app/globals.css";
-    const fullCssPath = path.join(context.rootPath, cssRelPath);
+/**
+ * Ensure globals.css imports tailwindcss + tw-animate-css. Creates the file from
+ * the template when absent, otherwise prepends any missing imports in place.
+ * Returns the repair messages the generator uses for its verified/repaired note.
+ */
+async function addV4Imports(
+  context: ProjectContext,
+  detection: TailwindDetectionResult,
+  loadTemplate: (name: string) => Promise<string>,
+): Promise<{ status: "applied" | "verified"; messages: string[] }> {
+  const fs = await getFs();
+  const cssRelPath = detection.globalCssFile ?? "app/globals.css";
+  const fullCssPath = path.join(context.rootPath, cssRelPath);
 
-    if (!(await fs.pathExists(fullCssPath))) {
-      await this.writeFile(context, cssRelPath, GLOBALS_CSS_V4);
-      return;
-    }
+  if (!(await fs.pathExists(fullCssPath))) {
+    const template = await loadTemplate("globals-v4.css.tpl");
+    await writeFile(context, cssRelPath, template);
+    return { status: "applied", messages: [] };
+  }
 
-    const existingContent = await fs.readFile(fullCssPath, "utf-8");
-    let newContent = existingContent;
-    let modified = false;
+  const existingContent = await fs.readFile(fullCssPath, "utf-8");
+  let newContent = existingContent;
 
-    if (!newContent.includes('@import "tailwindcss"')) {
-      newContent = `@import "tailwindcss";\n${newContent}`;
-      modified = true;
-    }
-    if (!newContent.includes('@import "tw-animate-css"')) {
-      newContent = `@import "tw-animate-css";\n${newContent}`;
-      modified = true;
-    }
+  if (!newContent.includes('@import "tailwindcss"')) {
+    newContent = `@import "tailwindcss";\n${newContent}`;
+  }
+  if (!newContent.includes('@import "tw-animate-css"')) {
+    newContent = `@import "tw-animate-css";\n${newContent}`;
+  }
 
-    if (modified && context.mode !== "dry-run") {
+  if (newContent !== existingContent) {
+    if (context.mode !== "dry-run") {
       await fs.writeFile(fullCssPath, newContent, "utf-8");
     }
+    return {
+      status: "applied",
+      messages: ["globals.css missing @import tailwindcss"],
+    };
   }
+
+  return { status: "verified", messages: ["globals.css imports verified"] };
 }

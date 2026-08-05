@@ -1,13 +1,13 @@
 import path from "node:path";
 import type { ProjectContext } from "../../core/context/types";
+import type { TailwindDetectionResult } from "../../detectors/features/tailwind-detector";
 import type { StepReporter } from "../../core/pipeline/reporter";
-import type { detectTailwind } from "../../detectors/features/tailwind-detector";
+import type { GeneratorTask } from "../../core/task/types";
 import { installDependencies } from "../../installers/dependency-installer";
 import { PackageManagerService } from "../../services/package-manager/package-manager-service";
 import { getFs } from "../../utils/fs";
-import { writeTrackedFile } from "../../core/fs/write-tracked-file";
 
-type TailwindDetection = Awaited<ReturnType<typeof detectTailwind>>;
+type TailwindTask = GeneratorTask<TailwindDetectionResult>;
 
 // Dependencies for Tailwind v3 (requires config file + autoprefixer)
 export const TAILWIND_V3_DEPENDENCIES = [
@@ -18,115 +18,123 @@ export const TAILWIND_V3_DEPENDENCIES = [
 ];
 
 /**
- * Tailwind v3 strategy — config file approach.
+ * Tailwind v3 strategy — config-file approach.
+ *
+ * Exposes an ordered GeneratorTask list that unifies the former install and
+ * repair paths: the config task runs only when tailwind.config is missing, and
+ * the directives task self-heals globals.css in place. Each task reports what it
+ * did via TaskResult.messages for the generator's repaired/verified note.
  */
 export class TailwindV3Strategy {
-  async install(
-    context: ProjectContext,
-    reporter: StepReporter,
-    detection: TailwindDetection,
-  ): Promise<void> {
-    await installDependencies(TAILWIND_V3_DEPENDENCIES, context, reporter);
+  buildTasks(detection: TailwindDetectionResult): TailwindTask[] {
+    const tasks: TailwindTask[] = [this.installDepsTask()];
 
-    reporter.note("Creating Tailwind configuration...");
-    await this.runTailwindInit(context, reporter);
+    // `tailwindcss init` runs only when no config file is present — matches the
+    // old install (always, on a fresh project) and repair (create-if-missing).
+    if (!detection.configFile) tasks.push(this.configTask());
 
-    reporter.note("Configuring global styles...");
-    await this.addV3Directives(context, detection);
+    tasks.push(this.directivesTask());
+    return tasks;
   }
 
-  async repair(
-    context: ProjectContext,
-    reporter: StepReporter,
-    detection: TailwindDetection,
-  ): Promise<string[]> {
-    const messages: string[] = [];
-    const fs = await getFs();
-
-    await installDependencies(TAILWIND_V3_DEPENDENCIES, context, reporter);
-
-    // Check config file exists
-    const configPath = path.join(context.rootPath, "tailwind.config.js");
-    if (!(await fs.pathExists(configPath))) {
-      reporter.note("Creating missing Tailwind configuration...");
-      await this.runTailwindInit(context, reporter);
-      messages.push("Created tailwind.config.js");
-    }
-
-    // Verify directives present in globals.css
-    if (detection.globalCssFile) {
-      const cssPath = path.join(context.rootPath, detection.globalCssFile);
-      if (await fs.pathExists(cssPath)) {
-        const content = await fs.readFile(cssPath, "utf-8");
-        if (!content.includes("@tailwind base;")) {
-          messages.push("globals.css missing @tailwind directives");
-          await this.addV3Directives(context, detection);
-        } else {
-          messages.push("globals.css directives verified");
-        }
-      }
-    }
-
-    return messages;
+  private installDepsTask(): TailwindTask {
+    return {
+      name: "install-deps",
+      guard: () => "run",
+      async apply(_detection, { ctx, reporter }) {
+        await installDependencies(TAILWIND_V3_DEPENDENCIES, ctx, reporter);
+        return { status: "applied", messages: [] };
+      },
+    };
   }
 
-  async writeFile(
-    context: ProjectContext,
-    relativePath: string,
-    content: string,
-  ): Promise<void> {
-    const fullPath = path.join(context.rootPath, relativePath);
-    await writeTrackedFile(context, fullPath, content);
+  private configTask(): TailwindTask {
+    return {
+      name: "config-file",
+      guard: () => "run",
+      async apply(_detection, { ctx, reporter }) {
+        reporter.note("Creating Tailwind configuration...");
+        await runTailwindInit(ctx, reporter);
+        return { status: "applied", messages: ["Created tailwind.config.js"] };
+      },
+    };
   }
 
-  private async runTailwindInit(
-    context: ProjectContext,
-    reporter: StepReporter,
-  ): Promise<void> {
-    if (context.mode === "dry-run") return;
+  private directivesTask(): TailwindTask {
+    return {
+      name: "css-directives",
+      guard: () => "run",
+      async apply(detection, { ctx, reporter }) {
+        reporter.note("Configuring global styles...");
+        return addV3Directives(ctx, detection);
+      },
+    };
+  }
+}
 
-    try {
-      const pm = new PackageManagerService();
-      await pm.execute(["tailwindcss", "init", "-p"], {
-        cwd: context.rootPath,
-        packageManager: context.packageManager.name,
-        // tailwindcss was just installed as a devDependency above — run the
-        // local binary instead of a dlx/npx registry fetch.
-        local: true,
-      });
-    } catch {
-      reporter.warn(
-        "Could not run tailwindcss init. Config files may need manual creation.",
-      );
+/** Run `tailwindcss init -p` from the project-local binary (no-op in dry-run). */
+async function runTailwindInit(
+  context: ProjectContext,
+  reporter: StepReporter,
+): Promise<void> {
+  if (context.mode === "dry-run") return;
+
+  try {
+    const pm = new PackageManagerService();
+    await pm.execute(["tailwindcss", "init", "-p"], {
+      cwd: context.rootPath,
+      packageManager: context.packageManager.name,
+      // tailwindcss was just installed as a devDependency above — run the
+      // local binary instead of a dlx/npx registry fetch.
+      local: true,
+    });
+  } catch {
+    reporter.warn(
+      "Could not run tailwindcss init. Config files may need manual creation.",
+    );
+  }
+}
+
+/**
+ * Ensure globals.css carries the @tailwind directives. Unlike v4, this does NOT
+ * create the file when absent (it prepends only to an existing stylesheet).
+ * Returns the repair messages the generator uses for its verified/repaired note.
+ */
+async function addV3Directives(
+  context: ProjectContext,
+  detection: TailwindDetectionResult,
+): Promise<{ status: "applied" | "verified"; messages: string[] }> {
+  const fs = await getFs();
+  const cssRelPath = detection.globalCssFile ?? "app/globals.css";
+  const cssPath = path.join(context.rootPath, cssRelPath);
+
+  if (!(await fs.pathExists(cssPath))) {
+    return { status: "verified", messages: [] };
+  }
+
+  const existingContent = await fs.readFile(cssPath, "utf-8");
+  const directives = [
+    "@tailwind base;",
+    "@tailwind components;",
+    "@tailwind utilities;",
+  ];
+  let newContent = existingContent;
+
+  for (const directive of directives) {
+    if (!newContent.includes(directive)) {
+      newContent = `${directive}\n${newContent}`;
     }
   }
 
-  private async addV3Directives(
-    context: ProjectContext,
-    detection: TailwindDetection,
-  ): Promise<void> {
-    const fs = await getFs();
-    const cssRelPath = detection.globalCssFile ?? "app/globals.css";
-    const cssPath = path.join(context.rootPath, cssRelPath);
-
-    if (!(await fs.pathExists(cssPath))) return;
-
-    const existingContent = await fs.readFile(cssPath, "utf-8");
-    const directives = [
-      "@tailwind base;",
-      "@tailwind components;",
-      "@tailwind utilities;",
-    ];
-    let newContent = existingContent;
-
-    for (const directive of directives) {
-      if (!newContent.includes(directive)) {
-        newContent = `${directive}\n${newContent}`;
-      }
-    }
-
-    if (newContent !== existingContent && context.mode !== "dry-run") {
+  if (newContent !== existingContent) {
+    if (context.mode !== "dry-run") {
       await fs.writeFile(cssPath, newContent, "utf-8");
     }
+    return {
+      status: "applied",
+      messages: ["globals.css missing @tailwind directives"],
+    };
   }
+
+  return { status: "verified", messages: ["globals.css directives verified"] };
 }

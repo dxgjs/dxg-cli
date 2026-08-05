@@ -5,6 +5,8 @@ import {
   runCli,
   scaffoldNextProject,
   configurePrisma,
+  configureTailwindV3,
+  configureTailwindV4,
   type RunResult,
 } from "./helpers";
 
@@ -332,6 +334,100 @@ describe("Database generator operation sequences (characterization)", () => {
       ["create", "Would create lib\\prisma.ts"],
       ["create", "Would create prisma\\seed.ts"],
       ["skip", "Prisma scripts already configured"],
+    ]);
+  });
+});
+
+describe("Tailwind generator operation sequences (characterization)", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    await Promise.all(cleanups.splice(0).map((fn) => fn()));
+  });
+
+  async function project(): Promise<string> {
+    const { dir, cleanup } = await scaffoldNextProject();
+    cleanups.push(cleanup);
+    return dir;
+  }
+
+  function ops(result: RunResult): Array<[string, string]> {
+    const parsed = JSON.parse(result.stdout);
+    return parsed.operations.map((o: { type: string; description: string }) => [
+      o.type,
+      o.description,
+    ]);
+  }
+
+  it("v4-fresh: unconfigured project installs deps + creates postcss config + globals.css", async () => {
+    const dir = await project();
+    const result = await runCli(["add", "tailwind", "-v", "v4", "--dry-run", "--json"], dir);
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["install", "Would install tw-animate-css"],
+      ["install", "Would install tailwindcss (dev)"],
+      ["install", "Would install @tailwindcss/postcss (dev)"],
+      ["create", "Would create postcss.config.mjs"],
+      ["create", "Would create app\\globals.css"],
+    ]);
+  });
+
+  it("v4-repair: configured v4 project emits only verification skips", async () => {
+    const dir = await project();
+    await configureTailwindV4(dir);
+
+    const result = await runCli(["add", "tailwind", "-v", "v4", "--dry-run", "--json"], dir);
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "tailwindcss (dev) already installed"],
+      ["skip", "@tailwindcss/postcss (dev) already installed"],
+      ["skip", "tw-animate-css already installed"],
+    ]);
+  });
+
+  it("v3-fresh: unconfigured project installs v3 deps (no postcss create, tailwindcss init runs live)", async () => {
+    const dir = await project();
+    const result = await runCli(["add", "tailwind", "-v", "v3", "--dry-run", "--json"], dir);
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["install", "Would install tailwindcss-animate"],
+      ["install", "Would install tailwindcss (dev)"],
+      ["install", "Would install postcss (dev)"],
+      ["install", "Would install autoprefixer (dev)"],
+    ]);
+  });
+
+  it("v3-repair: configured v3 project emits only verification skips", async () => {
+    const dir = await project();
+    await configureTailwindV3(dir);
+
+    const result = await runCli(["add", "tailwind", "-v", "v3", "--dry-run", "--json"], dir);
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "tailwindcss (dev) already installed"],
+      ["skip", "postcss (dev) already installed"],
+      ["skip", "autoprefixer (dev) already installed"],
+      ["skip", "tailwindcss-animate already installed"],
+    ]);
+  });
+
+  it("mismatch: requesting v4 when v3 is installed emits mismatch skip + v3 repair", async () => {
+    const dir = await project();
+    await configureTailwindV3(dir);
+
+    const result = await runCli(["add", "tailwind", "-v", "v4", "--dry-run", "--json"], dir);
+    expect(result.exitCode).toBe(0);
+
+    expect(ops(result)).toEqual([
+      ["skip", "Skipped Tailwind CSS v4 (migration from V3 is not supported)"],
+      ["skip", "tailwindcss (dev) already installed"],
+      ["skip", "postcss (dev) already installed"],
+      ["skip", "autoprefixer (dev) already installed"],
+      ["skip", "tailwindcss-animate already installed"],
     ]);
   });
 });

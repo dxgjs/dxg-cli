@@ -157,3 +157,86 @@ export async function configurePrisma(dir: string): Promise<void> {
     "utf-8",
   );
 }
+
+/**
+ * Give a scaffolded project an App Router layout that imports a global
+ * stylesheet, plus the stylesheet itself. Tailwind detection keys off the
+ * layout (router type) and the CSS file, so this is the baseline a real Next
+ * project ships with — without it, `add tailwind` would also have to *create*
+ * globals.css, which muddies the operation sequence under test.
+ */
+export async function addGlobalCss(
+  dir: string,
+  cssContent: string,
+): Promise<void> {
+  await writeFile(
+    path.join(dir, "app", "layout.tsx"),
+    "import './globals.css';\n" +
+      "export default function Layout({ children }: { children: React.ReactNode }) {\n" +
+      "  return children;\n}\n",
+    "utf-8",
+  );
+  await writeFile(path.join(dir, "app", "globals.css"), cssContent, "utf-8");
+}
+
+/**
+ * Extend a scaffolded project with a fully-configured Tailwind v4 (CSS-first)
+ * setup: v4 deps, a postcss.config.mjs referencing @tailwindcss/postcss, and a
+ * globals.css that already imports tailwindcss + tw-animate-css. Mirrors what
+ * an earlier `dxg add tailwind` (v4) leaves, so a follow-up run is a repair.
+ */
+export async function configureTailwindV4(dir: string): Promise<void> {
+  const pkgPath = path.join(dir, "package.json");
+  const pkg = JSON.parse(await readFile(pkgPath, "utf-8"));
+  pkg.devDependencies = {
+    ...pkg.devDependencies,
+    tailwindcss: "^4.0.0",
+    "@tailwindcss/postcss": "^4.0.0",
+  };
+  pkg.dependencies = { ...pkg.dependencies, "tw-animate-css": "^1.0.0" };
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2), "utf-8");
+
+  await writeFile(
+    path.join(dir, "postcss.config.mjs"),
+    "export default { plugins: { '@tailwindcss/postcss': {} } };\n",
+    "utf-8",
+  );
+  await addGlobalCss(
+    dir,
+    '@import "tailwindcss";\n@import "tw-animate-css";\nbody {}\n',
+  );
+}
+
+/**
+ * Extend a scaffolded project with a fully-configured Tailwind v3 (config-file)
+ * setup: v3 deps, tailwind.config.js with Next content paths, postcss.config.js,
+ * and a globals.css carrying the @tailwind directives. Mirrors what an earlier
+ * `dxg add tailwind --version v3` leaves.
+ */
+export async function configureTailwindV3(dir: string): Promise<void> {
+  const pkgPath = path.join(dir, "package.json");
+  const pkg = JSON.parse(await readFile(pkgPath, "utf-8"));
+  pkg.devDependencies = {
+    ...pkg.devDependencies,
+    tailwindcss: "^3.0.0",
+    postcss: "^8.0.0",
+    autoprefixer: "^10.0.0",
+  };
+  pkg.dependencies = { ...pkg.dependencies, "tailwindcss-animate": "^1.0.0" };
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2), "utf-8");
+
+  await writeFile(
+    path.join(dir, "tailwind.config.js"),
+    "module.exports = { content: ['./app/**/*.{ts,tsx}'] };\n",
+    "utf-8",
+  );
+  await writeFile(
+    path.join(dir, "postcss.config.js"),
+    "module.exports = { plugins: { tailwindcss: {}, autoprefixer: {} } };\n",
+    "utf-8",
+  );
+  await addGlobalCss(
+    dir,
+    "@tailwind base;\n@tailwind components;\n@tailwind utilities;\nbody {}\n",
+  );
+}
