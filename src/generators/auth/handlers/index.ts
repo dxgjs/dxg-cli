@@ -7,6 +7,5 @@ export { authConfigTask } from "./auth-config-handler";
 export { authClientTask } from "./auth-client-handler";
 export { apiRouteTask } from "./api-route-handler";
 export { envTask } from "./env-handler";
-export { formComponentTask, type AuthFormName } from "./form-component-handler";
 export { routeProtectionTask } from "./route-protection-handler";
 export { renderAuthTemplate, toAuthPaths, type AuthPaths } from "./render";

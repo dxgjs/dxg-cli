@@ -23,10 +23,14 @@ import {
   authClientTask,
   apiRouteTask,
   envTask,
-  formComponentTask,
   routeProtectionTask,
   toAuthPaths,
 } from "./handlers";
+import {
+  BETTER_AUTH_SCAFFOLDS,
+  scaffoldTask,
+  collectShadcnRequirements,
+} from "./scaffolding";
 
 const BETTER_AUTH_DEPENDENCIES = [{ name: "better-auth", version: "latest" }];
 
@@ -71,9 +75,16 @@ export class BetterAuthGenerator {
     ];
 
     if (wantsExamples) {
-      tasks.push(formComponentTask(authPaths, "sign-in-form"));
-      tasks.push(formComponentTask(authPaths, "sign-up-form"));
-      tasks.push(shadcnComponentsTask);
+      const scaffolds = [
+        BETTER_AUTH_SCAFFOLDS["sign-in-form"],
+        BETTER_AUTH_SCAFFOLDS["sign-up-form"],
+      ];
+      for (const scaffold of scaffolds) {
+        tasks.push(scaffoldTask(authPaths, scaffold));
+      }
+      tasks.push(
+        shadcnComponentsTask(collectShadcnRequirements(scaffolds)),
+      );
     }
 
     if (wantsProxy) {
@@ -120,26 +131,20 @@ const authScriptsTask: AuthTask = {
   },
 };
 
-const shadcnComponentsTask: AuthTask = {
-  name: "shadcn-components",
-  guard: () => "run",
-  async apply(_detection, { ctx, reporter }) {
-    const { installShadcnComponents } = await import("../ui/shadcn-components");
-    const { BETTER_AUTH_SHADCN_REQUIREMENTS } = await import(
-      "./shadcn-requirements"
-    );
-
-    const defaultFormComponents = new Set<string>();
-    for (const form of ["sign-in-form", "sign-up-form"]) {
-      const comps = BETTER_AUTH_SHADCN_REQUIREMENTS[form];
-      if (comps) for (const comp of comps) defaultFormComponents.add(comp);
-    }
-
-    await installShadcnComponents(
-      Array.from(defaultFormComponents),
-      ctx,
-      reporter,
-    );
-    return { status: "applied", messages: [] };
-  },
-};
+/**
+ * Factory that creates a shadcn components task for the given requirements.
+ * Deduplicates and installs all shadcn/ui components needed by the scaffolds.
+ */
+function shadcnComponentsTask(requirements: string[]): AuthTask {
+  return {
+    name: "shadcn-components",
+    guard: () => "run",
+    async apply(_detection, { ctx, reporter }) {
+      const { installShadcnComponents } = await import(
+        "../ui/shadcn-components"
+      );
+      await installShadcnComponents(requirements, ctx, reporter);
+      return { status: "applied", messages: [] };
+    },
+  };
+}
