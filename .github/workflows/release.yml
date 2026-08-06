@@ -42,7 +42,7 @@ jobs:
       # id-token above authenticates the publish, and npm attaches a
       # provenance attestation automatically.
       - name: Use an OIDC-capable npm
-        run: npm install -g npm@latest
+        run: npm install -g npm@11.5.1
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
