@@ -3,6 +3,7 @@ import type { PrismaProviderTemplate } from "../interfaces";
 import { cockroachdbProvider } from "./cockroachdb";
 import { mongodbProvider } from "./mongodb";
 import { mysqlProvider } from "./mysql";
+import { planetscaleProvider } from "./planetscale";
 import { prismaPostgresProvider } from "./prisma-postgres";
 import { sqliteProvider } from "./sqlite";
 import { sqlserverProvider } from "./sqlserver";
@@ -14,6 +15,7 @@ const providers: Record<DatabaseProvider, PrismaProviderTemplate> = {
   sqlserver: sqlserverProvider,
   mongodb: mongodbProvider,
   cockroachdb: cockroachdbProvider,
+  planetscale: planetscaleProvider,
 };
 
 export function getPrismaProvider(

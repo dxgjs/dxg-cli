@@ -77,9 +77,13 @@ export async function initializePrisma(
     await clearBlockingPrismaDir(context, reporter, fs, prismaDir);
   }
 
+  // PlanetScale is MySQL-compatible — prisma init only accepts the
+  // underlying datasource provider name, not the vendor name.
+  const datasourceProvider = provider === "planetscale" ? "mysql" : provider;
+
   if (context.mode === "dry-run") {
     reporter.note(
-      `Would run: prisma init --datasource-provider ${provider} --output ${outputPath}`,
+      `Would run: prisma init --datasource-provider ${datasourceProvider} --output ${outputPath}`,
     );
     return;
   }
@@ -92,7 +96,7 @@ export async function initializePrisma(
       "prisma",
       "init",
       "--datasource-provider",
-      provider,
+      datasourceProvider,
       "--output",
       outputPath,
     ],
@@ -100,9 +104,6 @@ export async function initializePrisma(
       cwd: context.rootPath,
       preferBun: true,
       packageManager: context.packageManager.name,
-      // prisma is installed as a devDependency by installPrismaDependencies
-      // before this runs — use the pinned local binary rather than a dlx fetch.
-      local: true,
     },
   );
 

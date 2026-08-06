@@ -66,8 +66,17 @@ export class DatabaseGenerator {
     const detection = await adapter.detect(context);
 
     if (detection.configured) {
-      // Provider mismatch detection
-      if (detection.currentProvider && detection.currentProvider !== provider) {
+      // Provider mismatch detection. PlanetScale is MySQL-compatible: the
+      // schema's datasource provider is "mysql", so treat them as equivalent.
+      const providersEquivalent =
+        (detection.currentProvider === "mysql" && provider === "planetscale") ||
+        (detection.currentProvider === "planetscale" && provider === "mysql");
+
+      if (
+        detection.currentProvider &&
+        !providersEquivalent &&
+        detection.currentProvider !== provider
+      ) {
         if (context.force) {
           reporter.note(
             `${adapter.name} (${detection.currentProvider} → ${provider}).`,
@@ -137,9 +146,7 @@ export class DatabaseGenerator {
     // Initialize on a fresh install, on --force, or on a repair whose schema
     // and config are both missing.
     const runInitialize =
-      !configured ||
-      force ||
-      (!detection.hasSchema && !detection.hasConfig);
+      !configured || force || (!detection.hasSchema && !detection.hasConfig);
 
     const tasks: Array<GeneratorTask<DatabaseDetectionResult>> = [
       asBase(installTask(adapter, provider)),

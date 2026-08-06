@@ -454,13 +454,10 @@ add
       }
       const components = [...new Set(raw)];
       if (components.length > 0) {
-        const { addComponentsTask } = await import(
-          "../generators/ui/tasks"
-        );
+        const { addComponentsTask } = await import("../generators/ui/tasks");
         const { runTasks } = await import("../core/task/run-tasks");
-        const { detectShadcn } = await import(
-          "../detectors/features/shadcn-detector"
-        );
+        const { detectShadcn } =
+          await import("../detectors/features/shadcn-detector");
         const { createStepReporter } =
           await import("../core/pipeline/reporter");
         const reporter = createStepReporter({
@@ -575,6 +572,7 @@ const DATABASE_PROVIDERS: readonly DatabaseProvider[] = [
   "sqlserver",
   "mongodb",
   "cockroachdb",
+  "planetscale",
 ];
 
 const ORM_PROVIDERS: readonly ORMProvider[] = ["prisma", "drizzle"];

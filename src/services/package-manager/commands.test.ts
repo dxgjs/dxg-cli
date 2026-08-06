@@ -28,6 +28,39 @@ describe("PackageManagerCommands.execute (ephemeral runner)", () => {
   });
 });
 
+describe("PackageManagerCommands.scriptRunner (package.json scripts)", () => {
+  it("invokes a named script through the package manager runner", () => {
+    expect(cmd("pnpm").scriptRunner(["routes:generate"])).toEqual([
+      "pnpm",
+      "run",
+      "routes:generate",
+    ]);
+    expect(cmd("yarn").scriptRunner(["routes:generate"])).toEqual([
+      "yarn",
+      "routes:generate",
+    ]);
+    expect(cmd("bun").scriptRunner(["routes:generate"])).toEqual([
+      "bun",
+      "run",
+      "routes:generate",
+    ]);
+    expect(cmd("npm").scriptRunner(["routes:generate"])).toEqual([
+      "npm",
+      "run",
+      "routes:generate",
+    ]);
+  });
+
+  it("passes extra args through after the script name", () => {
+    expect(cmd("pnpm").scriptRunner(["routes:generate", "--debug"])).toEqual([
+      "pnpm",
+      "run",
+      "routes:generate",
+      "--debug",
+    ]);
+  });
+});
+
 describe("PackageManagerCommands.localExec (project-local binary)", () => {
   it("runs pnpm/yarn locals without a registry fetch", () => {
     // pnpm dlx never touches node_modules — exec does.

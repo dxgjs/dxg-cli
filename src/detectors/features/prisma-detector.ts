@@ -133,6 +133,7 @@ function extractProvider(schema: string): DatabaseProvider | undefined {
     "sqlserver",
     "mongodb",
     "cockroachdb",
+    "planetscale",
   ];
 
   return validProviders.includes(provider as DatabaseProvider)

@@ -4,7 +4,7 @@
 import type { PrismaProviderTemplate } from "../interfaces";
 
 export const planetscaleProvider: PrismaProviderTemplate = {
-  provider: "mysql",
+  provider: "planetscale",
   usesDriverAdapter: true,
   templateName: "planetscale.ts.tpl",
 

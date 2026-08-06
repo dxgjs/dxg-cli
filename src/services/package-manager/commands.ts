@@ -67,20 +67,21 @@ export class PackageManagerCommands {
   }
 
   /**
-   * Returns the script runner prefix for invoking package.json scripts
-   * (e.g. "pnpm run", "yarn", "bun run", "npm run"). Use this when
-   * constructing script values that invoke other scripts, like pre-hooks.
+   * Build a command that invokes a package.json script (e.g. "routes:generate").
+   * Returns the full runner + script name, e.g. "pnpm run routes:generate" as
+   * ["pnpm", "run", "routes:generate"]. Use this when constructing script
+   * values that invoke other scripts, like pre-hooks.
    */
-  scriptRunner(): string {
+  scriptRunner(command: string[]): string[] {
     switch (this.pm) {
       case "bun":
-        return "bun run";
+        return ["bun", "run", ...command];
       case "yarn":
-        return "yarn";
+        return ["yarn", ...command];
       case "pnpm":
-        return "pnpm run";
+        return ["pnpm", "run", ...command];
       default:
-        return "npm run";
+        return ["npm", "run", ...command];
     }
   }
 

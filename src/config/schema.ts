@@ -24,6 +24,7 @@ const databaseGeneratorConfigSchema = z.object({
       "sqlserver",
       "mongodb",
       "cockroachdb",
+      "planetscale",
     ])
     .optional(),
   seed: z.boolean().optional(),

@@ -6,7 +6,8 @@ export type DatabaseProvider =
   | "sqlite"
   | "sqlserver"
   | "mongodb"
-  | "cockroachdb";
+  | "cockroachdb"
+  | "planetscale";
 
 export type ORMProvider = "prisma" | "drizzle";
 

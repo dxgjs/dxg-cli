@@ -10,4 +10,15 @@ describe("Prisma provider catalog", () => {
     expect(dependencies.dependencies).toEqual(provider.dependencies);
     expect(dependencies.devDependencies).toEqual(provider.devDependencies);
   });
+
+  it("resolves the planetscale provider with its driver adapter", () => {
+    const provider = getPrismaProvider("planetscale");
+    const dependencies = getPrismaProviderDependencies("planetscale");
+
+    expect(provider.provider).toBe("planetscale");
+    expect(provider.usesDriverAdapter).toBe(true);
+    expect(provider.templateName).toBe("planetscale.ts.tpl");
+    expect(dependencies.dependencies).toEqual(provider.dependencies);
+    expect(dependencies.devDependencies).toEqual(provider.devDependencies);
+  });
 });

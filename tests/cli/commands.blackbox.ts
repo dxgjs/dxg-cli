@@ -377,7 +377,7 @@ describe("Tailwind generator operation sequences (characterization)", () => {
     ]);
   });
 
-  it("v3-fresh: unconfigured project installs v3 deps (no postcss create, tailwindcss init runs live)", async () => {
+  it("v3-fresh: unconfigured project installs deps + creates config, postcss config, and globals.css", async () => {
     const dir = await project();
     const result = await runCli(["add", "tailwind", "-v", "v3", "--dry-run", "--json"], dir);
     expect(result.exitCode).toBe(0);
@@ -387,6 +387,9 @@ describe("Tailwind generator operation sequences (characterization)", () => {
       ["install", "Would install tailwindcss (dev)"],
       ["install", "Would install postcss (dev)"],
       ["install", "Would install autoprefixer (dev)"],
+      ["create", "Would create tailwind.config.js"],
+      ["create", "Would create postcss.config.mjs"],
+      ["create", `Would create ${path.join("app", "globals.css")}`],
     ]);
   });
 

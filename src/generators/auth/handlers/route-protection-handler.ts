@@ -14,8 +14,6 @@ import { writeTrackedFile } from "../../../core/fs/write-tracked-file";
 import { addPackageScripts } from "../../../core/package-json/scripts";
 import { installDependencies } from "../../../installers/dependency-installer";
 import { PackageManagerService } from "../../../services/package-manager/package-manager-service";
-import { PackageManagerCommands } from "../../../services/package-manager/commands";
-import type { PackageManager } from "../../../services/package-manager/types";
 import type { ProjectContext } from "../../../core/context/types";
 import type { ResolvedPaths } from "../../../core/path-resolver";
 import type { StepReporter } from "../../../core/pipeline/reporter";
@@ -83,10 +81,15 @@ export function routeProtectionTask(
         await writeTrackedFile(
           ctx,
           detection.generateRoutesPath,
-          await renderAuthTemplate(ctx, authPaths, "auth/generate-routes.ts.tpl", {
-            appDirRelative,
-            outputDirRelative,
-          }),
+          await renderAuthTemplate(
+            ctx,
+            authPaths,
+            "auth/generate-routes.ts.tpl",
+            {
+              appDirRelative,
+              outputDirRelative,
+            },
+          ),
         );
         created = true;
       }
@@ -160,42 +163,35 @@ async function addRouteProtectionScripts(
     ctx.rootPath,
     detection.generateRoutesPath,
   );
-  const commands = new PackageManagerCommands(ctx.packageManager.name);
-  const runner = commands.scriptRunner();
+  const pm = ctx.packageManager.name;
+  const pmService = new PackageManagerService();
+  const safeRel = assertSafeRelativePath(generateRoutesRel);
 
   // Build the scripts to add. The pre<script> hooks are wired only when their
   // target lifecycle script exists — addPackageScripts then skips any that are
   // already present, so an existing routes:generate/predev/prebuild is left
   // untouched (and reported as "already configured" when nothing is new).
   const scripts: Record<string, string> = {
-    "routes:generate": buildScannerCommand(
-      generateRoutesRel,
-      ctx.packageManager.name,
-    ),
+    // tsx is installed as a project devDependency, so the persisted script runs
+    // the local binary — pnpm exec / yarn / bunx / npx — rather than
+    // re-resolving it via dlx on every dev/build.
+    "routes:generate": pmService
+      .buildLocalExecuteArgs(["tsx", safeRel], pm)
+      .join(" "),
   };
   const existing = packageJson.scripts ?? {};
   if (existing.dev && !existing.predev) {
-    scripts.predev = `${runner} routes:generate`;
+    scripts.predev = pmService
+      .buildScriptRunnerArgs(["routes:generate"], pm)
+      .join(" ");
   }
   if (existing.build && !existing.prebuild) {
-    scripts.prebuild = `${runner} routes:generate`;
+    scripts.prebuild = pmService
+      .buildScriptRunnerArgs(["routes:generate"], pm)
+      .join(" ");
   }
 
   await addPackageScripts(ctx, { label: "Route protection", scripts });
-}
-
-/** Build the scanner command using the package-manager execute convention. */
-function buildScannerCommand(
-  relativePath: string,
-  pm: PackageManager,
-): string {
-  const safeRel = assertSafeRelativePath(relativePath);
-  // tsx is installed as a project devDependency, so the persisted script runs
-  // the local binary — pnpm exec / yarn / bunx / npx — rather than re-resolving
-  // it via dlx on every dev/build.
-  return new PackageManagerService()
-    .buildLocalExecuteArgs(["tsx", safeRel], pm)
-    .join(" ");
 }
 
 /**

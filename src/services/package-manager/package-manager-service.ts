@@ -288,4 +288,17 @@ export class PackageManagerService {
   ): string[] {
     return new PackageManagerCommands(pm).localExec(command);
   }
+
+  /**
+   * Build a command that invokes a package.json script (e.g. "routes:generate").
+   * Returns the full runner + script name, e.g. "pnpm run routes:generate" as
+   * ["pnpm", "run", "routes:generate"]. Use this when constructing script
+   * values that invoke other scripts, like pre-hooks.
+   */
+  public buildScriptRunnerArgs(
+    command: string[],
+    pm: PackageManager,
+  ): string[] {
+    return new PackageManagerCommands(pm).scriptRunner(command);
+  }
 }

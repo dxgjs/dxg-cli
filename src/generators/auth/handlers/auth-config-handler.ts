@@ -124,5 +124,8 @@ function authTemplatePath(ctx: ProjectContext): string {
 function authTemplateVars(ctx: ProjectContext): Record<string, string> {
   const dbConfig = ctx.config.generators?.database;
   const provider = dbConfig?.provider ?? "postgresql";
-  return { databaseProvider: provider };
+  // PlanetScale is MySQL-compatible — Better Auth's prismaAdapter expects
+  // the underlying datasource provider name, not the vendor name.
+  const adapterProvider = provider === "planetscale" ? "mysql" : provider;
+  return { databaseProvider: adapterProvider };
 }
