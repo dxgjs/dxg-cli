@@ -41,8 +41,11 @@ jobs:
       # setup-node still ships an older one. No NPM_TOKEN is used — the
       # id-token above authenticates the publish, and npm attaches a
       # provenance attestation automatically.
+      #
+      # Pin to npm 11 (not @latest): npm 12 and later require Node 22+,
+      # while this workflow still runs on Node 20.
       - name: Use an OIDC-capable npm
-        run: npm install -g npm@latest
+        run: npm install -g npm@11
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm check

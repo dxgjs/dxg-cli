@@ -1,3 +1,4 @@
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Terminal } from "./logger";
 import { displayPath } from "./formatter";
@@ -109,8 +110,10 @@ describe("Terminal", () => {
 
 describe("displayPath", () => {
   it("turns project absolute paths into relative paths", () => {
-    expect(displayPath("C:\\project\\src\\index.ts", "C:\\project")).toBe(
-      "src\\index.ts",
+    const root = path.join(path.parse(process.cwd()).root, "project");
+    const expected = path.join("src", "index.ts");
+    expect(displayPath(path.join(root, "src", "index.ts"), root)).toBe(
+      expected,
     );
   });
 });

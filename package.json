@@ -13,6 +13,7 @@
   "author": {
     "name": "DXG"
   },
+  "packageManager": "pnpm@10.34.5",
   "bin": {
     "dxg": "./bin/index.js"
   },
