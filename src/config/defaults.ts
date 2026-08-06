@@ -4,9 +4,6 @@
 import type { DxgConfig } from "./types";
 
 export const defaultConfig: DxgConfig = {
-  framework: "auto",
-  language: "auto",
-  packageManager: "auto",
   generators: {
     tailwind: {
       version: "v4",
@@ -21,10 +18,5 @@ export const defaultConfig: DxgConfig = {
       orm: "prisma",
       examplePages: false,
     },
-    ui: {
-      theme: "default",
-      components: [],
-    },
   },
-  telemetry: false,
 };

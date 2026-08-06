@@ -12,7 +12,6 @@ export type {
   TailwindGeneratorConfig,
   DatabaseGeneratorConfig,
   AuthGeneratorConfig,
-  UiGeneratorConfig,
 } from "./config/types";
 export type { ValidatedDxgConfig } from "./config/schema";
 

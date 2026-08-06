@@ -146,7 +146,7 @@ export class PackageManagerService {
 
   /**
    * Decide how child process output is handled.
-   * - DEG_DEBUG=1 always shows raw output, regardless of caller intent —
+   * - DXG_DEBUG=1 always shows raw output, regardless of caller intent —
    *   this is the escape hatch for diagnosing a misbehaving package manager.
    * - Otherwise: "inherit" only for commands that truly need a live TTY
    *   (interactive prompts); everything else is piped and stays silent

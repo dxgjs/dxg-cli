@@ -8,15 +8,6 @@ import type {
 import type { TailwindVersion } from "../generators/tailwind/types";
 
 export interface DxgConfig {
-  /** Framework to target (defaults to auto-detection) */
-  framework?: "next" | "auto";
-
-  /** Language preference */
-  language?: "typescript" | "javascript" | "auto";
-
-  /** Package manager override */
-  packageManager?: "npm" | "pnpm" | "yarn" | "bun" | "auto";
-
   /** Filesystem paths and import aliases for generated files */
   paths?: DxgPaths;
 
@@ -25,11 +16,7 @@ export interface DxgConfig {
     tailwind?: TailwindGeneratorConfig;
     database?: DatabaseGeneratorConfig;
     auth?: AuthGeneratorConfig;
-    ui?: UiGeneratorConfig;
   };
-
-  /** Enable telemetry (defaults to false) */
-  telemetry?: boolean;
 }
 
 export interface DxgPaths {
@@ -68,11 +55,4 @@ export interface AuthGeneratorConfig {
   examplePages?: boolean;
   /** Generate route protection (proxy/middleware + route scanner, defaults to false) */
   routeProtection?: boolean;
-}
-
-export interface UiGeneratorConfig {
-  /** shadcn/ui theme (defaults to "default") */
-  theme?: "default" | "neutral" | "zinc" | "stone" | "slate" | "gray";
-  /** Components to pre-install */
-  components?: string[];
 }

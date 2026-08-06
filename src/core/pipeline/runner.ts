@@ -163,7 +163,7 @@ async function runStep(
       // by spinner.fail(). Re-embedding it in the error we throw would
       // make the top-level handler in cli/index.ts print the exact same
       // block a second time. Keep the detail reachable via `cause`
-      // (surfaced with DEG_DEBUG) instead of repeating it verbatim.
+      // (surfaced with DXG_DEBUG) instead of repeating it verbatim.
       throw new Error(`Pipeline step "${step.name}" failed`, { cause: error });
     }
 

@@ -37,27 +37,15 @@ const authGeneratorConfigSchema = z.object({
   routeProtection: z.boolean().optional(),
 });
 
-const uiGeneratorConfigSchema = z.object({
-  theme: z
-    .enum(["default", "neutral", "zinc", "stone", "slate", "gray"])
-    .optional(),
-  components: z.array(z.string()).optional(),
-});
-
 const generatorsConfigSchema = z.object({
   tailwind: tailwindGeneratorConfigSchema.optional(),
   database: databaseGeneratorConfigSchema.optional(),
   auth: authGeneratorConfigSchema.optional(),
-  ui: uiGeneratorConfigSchema.optional(),
 });
 
 export const dxgConfigSchema = z.object({
-  framework: z.enum(["next", "auto"]).optional(),
-  language: z.enum(["typescript", "javascript", "auto"]).optional(),
-  packageManager: z.enum(["npm", "pnpm", "yarn", "bun", "auto"]).optional(),
   paths: pathsSchema.optional(),
   generators: generatorsConfigSchema.optional(),
-  telemetry: z.boolean().optional(),
 });
 
 export type ValidatedDxgConfig = z.infer<typeof dxgConfigSchema>;

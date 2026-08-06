@@ -213,15 +213,7 @@ program
       }
     }
 
-    const detectedFramework = ctx.framework?.name ?? "next";
-    const detectedLanguage = ctx.language;
-    const detectedPM = ctx.packageManager.name;
-
-    const configBody = `  // Framework: ${detectedFramework}
-  // Language: ${detectedLanguage}
-  // Package manager: ${detectedPM}
-
-  paths: {
+    const configBody = `  paths: {
     root: "${root}",
     lib: "@/lib",
     components: "@/components",
@@ -243,9 +235,6 @@ program
       orm: "prisma",
       examplePages: false,
       routeProtection: false,
-    },
-    ui: {
-      theme: "default",
     },
   },
 `;
