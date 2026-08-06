@@ -65,6 +65,11 @@ export class LanguageDetector implements Detector<"typescript" | "javascript"> {
         ".config/**",
       ],
       onlyFiles: true,
+      // Some environments contain subdirectories the current user can't
+      // read (e.g. GitHub Actions ubuntu-latest ships a root-owned
+      // /tmp/snap-private-tmp). Without this, fast-glob throws on the
+      // first EACCES instead of just skipping what it can't access.
+      suppressErrors: true,
     });
     return tsFiles.length > 0;
   }

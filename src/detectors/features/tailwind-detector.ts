@@ -181,6 +181,9 @@ export async function detectTailwind(
         cwd: context.rootPath,
         ignore: ["node_modules/**", ".next/**", "dist/**"],
         onlyFiles: true,
+        // See language-detector.ts: skip unreadable subdirectories
+        // instead of throwing on the first EACCES.
+        suppressErrors: true,
       });
       if (cssFiles.length > 0) {
         result.globalCssFile = cssFiles[0];
