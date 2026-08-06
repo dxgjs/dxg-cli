@@ -209,7 +209,7 @@ describe("Database generator operation sequences (characterization)", () => {
       ["install", "Would install prisma (dev)"],
       ["install", "Would install @types/node (dev)"],
       ["install", "Would install @types/pg (dev)"],
-      ["create", "Would create lib\\prisma.ts"],
+      ["create", `Would create ${path.join("lib", "prisma.ts")}`],
       ["modify", "Would add Prisma scripts to package.json"],
     ]);
   });
@@ -231,8 +231,8 @@ describe("Database generator operation sequences (characterization)", () => {
       ["install", "Would install @types/node (dev)"],
       ["install", "Would install @types/pg (dev)"],
       ["install", "Would install tsx (dev)"],
-      ["create", "Would create lib\\prisma.ts"],
-      ["create", "Would create prisma\\seed.ts"],
+      ["create", `Would create ${path.join("lib", "prisma.ts")}`],
+      ["create", `Would create ${path.join("prisma", "seed.ts")}`],
       ["modify", "Would add Prisma scripts to package.json"],
     ]);
   });
@@ -275,7 +275,7 @@ describe("Database generator operation sequences (characterization)", () => {
     // out-of-scope (done by the parent `add database`) and filtered from JSON.
     expect(ops(result)).toEqual([
       ["install", "Would install tsx (dev)"],
-      ["create", "Would create prisma\\seed.ts"],
+      ["create", `Would create ${path.join("prisma", "seed.ts")}`],
     ]);
   });
 
@@ -297,7 +297,7 @@ describe("Database generator operation sequences (characterization)", () => {
       ["skip", "prisma (dev) already installed"],
       ["skip", "@types/node (dev) already installed"],
       ["skip", "@types/pg (dev) already installed"],
-      ["create", "Would create lib\\prisma.ts"],
+      ["create", `Would create ${path.join("lib", "prisma.ts")}`],
       ["skip", "Prisma scripts already configured"],
     ]);
   });
@@ -321,8 +321,8 @@ describe("Database generator operation sequences (characterization)", () => {
       ["skip", "@types/node (dev) already installed"],
       ["skip", "@types/pg (dev) already installed"],
       ["install", "Would install tsx (dev)"],
-      ["create", "Would create lib\\prisma.ts"],
-      ["create", "Would create prisma\\seed.ts"],
+      ["create", `Would create ${path.join("lib", "prisma.ts")}`],
+      ["create", `Would create ${path.join("prisma", "seed.ts")}`],
       ["skip", "Prisma scripts already configured"],
     ]);
   });
@@ -359,7 +359,7 @@ describe("Tailwind generator operation sequences (characterization)", () => {
       ["install", "Would install tailwindcss (dev)"],
       ["install", "Would install @tailwindcss/postcss (dev)"],
       ["create", "Would create postcss.config.mjs"],
-      ["create", "Would create app\\globals.css"],
+      ["create", `Would create ${path.join("app", "globals.css")}`],
     ]);
   });
 
@@ -486,7 +486,7 @@ describe("UI generator operation sequences (characterization)", () => {
       ["install", "Would install tailwindcss (dev)"],
       ["install", "Would install @tailwindcss/postcss (dev)"],
       ["create", "Would create postcss.config.mjs"],
-      ["create", "Would create app\\globals.css"],
+      ["create", `Would create ${path.join("app", "globals.css")}`],
       ["regenerate", "Would regenerate shadcn/ui configuration"],
     ]);
   });
