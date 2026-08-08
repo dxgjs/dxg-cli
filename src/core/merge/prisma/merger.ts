@@ -19,6 +19,7 @@ export function mergePrisma(
   const eBlocks = parsePrismaBlocks(existingSrc);
   const eMap = new Map(eBlocks.map((b) => [b.key, b]));
   const processedKeys = new Set<string>();
+  const processedECommentBlocks = new Set<number>(); // Track which existing comment blocks have been used
 
   const outputParts: MergeBlock[] = [];
   const items: MergeReportItem[] = [];
@@ -27,6 +28,28 @@ export function mergePrisma(
     const eBlock = eMap.get(tBlock.key);
 
     if (!eBlock) {
+      // Special handling for comment blocks: if no exact match, look for any existing comment block
+      if (tBlock.kind === "comment") {
+        // Find first unused existing comment block
+        let foundExistingComment = false;
+        for (let i = 0; i < eBlocks.length; i++) {
+          if (eBlocks[i].kind === "comment" && !processedECommentBlocks.has(i)) {
+            // Use this existing comment block
+            outputParts.push(eBlocks[i]);
+            items.push({ action: "skip", key: eBlocks[i].key.slice(0, 30) });
+            processedECommentBlocks.add(i);
+            processedKeys.add(`eComment_${i}`); // Mark as processed to avoid double-processing
+            foundExistingComment = true;
+            break;
+          }
+        }
+
+        if (foundExistingComment) {
+          continue; // Skip the normal injection logic below
+        }
+        // Fall through to normal injection if no existing comment block found
+      }
+
       outputParts.push(tBlock);
       items.push({ action: "inject", key: tBlock.name || tBlock.key });
       continue;
@@ -48,8 +71,15 @@ export function mergePrisma(
 
     const mergedResult = mergeBlockFields(tBlock, eBlock, conflictStrategy);
     outputParts.push({ ...eBlock, raw: mergedResult.output });
+
+    // Determine the appropriate action for the block
+    let blockAction: MergeReportItem["action"] = "merged";
+    if (mergedResult.fieldItems.some(field => field.action === "conflict")) {
+      blockAction = "conflict";
+    }
+
     items.push({
-      action: "merged",
+      action: blockAction,
       key: `${tBlock.kind} ${tBlock.name}`,
       fields: mergedResult.fieldItems,
     });
@@ -57,6 +87,14 @@ export function mergePrisma(
 
   for (const eBlock of eBlocks) {
     if (!processedKeys.has(eBlock.key)) {
+      // Skip if this is an existing comment block that was already used
+      if (eBlock.kind === "comment") {
+        const eIndex = eBlocks.indexOf(eBlock);
+        if (eIndex !== -1 && processedECommentBlocks.has(eIndex)) {
+          continue;
+        }
+      }
+
       if (eBlock.kind === "raw" && shouldSkipRawBlock(eBlock.raw)) {
         continue;
       }
@@ -69,8 +107,10 @@ export function mergePrisma(
     }
   }
 
-  const output =
-    squashBlankLines(outputParts.map((p) => p.raw).join("\n\n")).trim() + "\n";
+  let output = squashBlankLines(outputParts.map((p) => p.raw).join("\n\n"));
+  if (output) {
+    output = output.trim() + "\n";
+  }
 
   return { output, items };
 }

@@ -61,7 +61,7 @@ export function mergeTS(
 
     processedKeys.add(tBlock.key);
 
-    if (areIdentical(tBlock.raw, eBlock.raw)) {
+    if (areIdentical(tBlock, eBlock)) {
       const target = tBlock.kind === "import" ? imports : body;
       target.push(eBlock);
       items.push({ action: "skip", key: tBlock.key });
@@ -69,15 +69,24 @@ export function mergeTS(
     }
 
     if (tBlock.kind === "import") {
-      const mergedRaw = mergeImports(tBlock.raw, eBlock.raw);
-      imports.push({ ...eBlock, raw: mergedRaw });
+      const mergedRaw = mergeImports(
+        tBlock.matchText ?? tBlock.raw,
+        eBlock.matchText ?? eBlock.raw,
+      );
+      // Re-attach eBlock's own leading gap (comments/blank lines glued in
+      // by extractBlocks) so merging an import doesn't drop a comment
+      // sitting right above it.
+      const eGap = eBlock.matchText
+        ? eBlock.raw.slice(0, eBlock.raw.length - eBlock.matchText.length)
+        : "";
+      imports.push({ ...eBlock, raw: eGap + mergedRaw });
       items.push({ action: "skip", key: tBlock.key });
       continue;
     }
 
     if (tBlock.kind === "export-default") {
-      const tName = extractExportedIdentifier(tBlock.raw);
-      const eName = extractExportedIdentifier(eBlock.raw);
+      const tName = extractExportedIdentifier(tBlock.matchText ?? tBlock.raw);
+      const eName = extractExportedIdentifier(eBlock.matchText ?? eBlock.raw);
 
       if (tName && eName && tName === eName) {
         body.push(eBlock);
@@ -88,8 +97,8 @@ export function mergeTS(
     }
 
     if (tBlock.kind === "variable") {
-      const tObj = extractObjectFromBlock(tBlock.raw);
-      const eObj = extractObjectFromBlock(eBlock.raw);
+      const tObj = extractObjectFromBlock(tBlock.matchText ?? tBlock.raw);
+      const eObj = extractObjectFromBlock(eBlock.matchText ?? eBlock.raw);
 
       if (tObj && eObj) {
         const deepResult = tryDeepMerge(tObj, eObj);
@@ -241,8 +250,8 @@ function extractBlock(
   return content.slice(startIndex, endIndex);
 }
 
-function areIdentical(a: string, b: string): boolean {
-  return normalizeWhitespace(a) === normalizeWhitespace(b);
+function areIdentical(a: MergeBlock, b: MergeBlock): boolean {
+  return normalizeWhitespace(a.matchText ?? a.raw) === normalizeWhitespace(b.matchText ?? b.raw);
 }
 
 /**

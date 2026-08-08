@@ -88,6 +88,56 @@ export function findLineCommentIndex(text: string): number {
   return -1;
 }
 
+export function findBlockCommentIndex(text: string): number {
+  let inString: string | null = null;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+
+    if (inString) {
+      if (char === "\\") {
+        i++;
+        continue;
+      }
+
+      if (char === inString) {
+        inString = null;
+      }
+      continue;
+    }
+
+    if (char === '"' || char === "'" || char === "`") {
+      inString = char;
+      continue;
+    }
+
+    if (char === "/" && text[i + 1] === "*") {
+      return i;
+    }
+  }
+
+  return -1;
+}
+
+export function findFirstCommentIndex(text: string): number {
+  const lineCommentIndex = findLineCommentIndex(text);
+  const blockCommentIndex = findBlockCommentIndex(text);
+
+  if (lineCommentIndex === -1 && blockCommentIndex === -1) {
+    return -1;
+  }
+
+  if (lineCommentIndex === -1) {
+    return blockCommentIndex;
+  }
+
+  if (blockCommentIndex === -1) {
+    return lineCommentIndex;
+  }
+
+  return Math.min(lineCommentIndex, blockCommentIndex);
+}
+
 export function normalizeWhitespace(text: string): string {
   let output = "";
   let pendingSpace = false;
@@ -129,6 +179,21 @@ export function squashBlankLines(text: string): string {
   }
 
   return output.join("\n");
+}
+
+export function shortHash(text: string): string {
+  // Small deterministic non-crypto hash (FNV-1a, 32-bit) rendered as 8 hex
+  // chars. Used to key generic top-level statements (see extractor.ts) so
+  // identical statements match across template/existing regardless of
+  // where they sit in the file — collisions are astronomically unlikely
+  // for this use (matching, not security), and Node's crypto module would
+  // be overkill for a same-process, non-adversarial identity check.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 function isWhitespace(char: string): boolean {

@@ -34,6 +34,12 @@ export function tryDeepMerge(
   existingObj: string,
   strategies: MergeStrategies = DEFAULT_STRATEGIES,
 ): DeepMergeResult | null {
+  // Merge provided strategies with defaults to ensure all strategy properties are defined
+  const mergedStrategies: MergeStrategies = {
+    ...DEFAULT_STRATEGIES,
+    ...strategies,
+  };
+
   const tEntries = parseObjectEntries(templateObj);
   const eEntries = parseObjectEntries(existingObj);
 
@@ -42,7 +48,7 @@ export function tryDeepMerge(
   const { merged, injectedKeys, keptKeys, conflictKeys } = mergeEntriesDeep(
     tEntries,
     eEntries,
-    strategies,
+    mergedStrategies,
   );
 
   const reconstructed = reconstructObject(
@@ -74,28 +80,47 @@ function mergeEntriesDeep(
   keptKeys: string[];
   conflictKeys: string[];
 } {
-  const existingMap = new Map(existing.map((e) => [e.key, e]));
+  const templateMap = new Map(template.map((t) => [t.key, t]));
   const processedKeys = new Set<string>();
   const merged: MergedEntry[] = [];
   const injectedKeys: string[] = [];
   const keptKeys: string[] = [];
   const conflictKeys: string[] = [];
 
-  for (const tEntry of template) {
-    const eEntry = existingMap.get(tEntry.key);
+  // Walk the EXISTING object's own entries first, in their own original
+  // order, and decide each one's fate against the template. This is the
+  // opposite of the previous template-first walk, which silently
+  // reordered the user's properties to match the template's key order —
+  // safe for two disjoint objects, but for one containing a spread
+  // (`{ ...base, session: {...} }`) reordering can flip override
+  // semantics: a field meant to win over the spread can end up placed
+  // before it instead. Keeping the existing order as the skeleton and
+  // only appending brand-new template-only keys at the end preserves
+  // whatever precedence the user already had.
+  for (const eEntry of existing) {
+    processedKeys.add(eEntry.key);
+    const tEntry = templateMap.get(eEntry.key);
 
-    if (!eEntry) {
-      // Template-only → inject
-      merged.push({ ...tEntry, action: "inject" });
-      injectedKeys.push(tEntry.key);
+    if (eEntry.isSpread) {
+      // A spread's RHS is only known at runtime — we can't safely decide
+      // it "conflicts" with anything textually. Always keep the user's
+      // spread as-is; if the template has the exact same spread source
+      // (same key = same position) treat it as an intentional match and
+      // still just keep the existing text (no override info to inject).
+      merged.push({ ...eEntry, action: "skip" });
       continue;
     }
 
-    processedKeys.add(tEntry.key);
+    if (!tEntry) {
+      merged.push({ ...eEntry, action: "keep" });
+      keptKeys.push(eEntry.key);
+      continue;
+    }
 
     // Identical → skip
     if (areValuesIdentical(tEntry.value, eEntry.value)) {
       merged.push({ ...eEntry, action: "skip" });
+      keptKeys.push(eEntry.key);
       continue;
     }
 
@@ -123,6 +148,10 @@ function mergeEntriesDeep(
         strategies,
       );
 
+      const hadChanges = childResult.injectedKeys.length > 0 ||
+                     childResult.keptKeys.length > 0 ||
+                     childResult.conflictKeys.length > 0;
+
       merged.push({
         ...eEntry,
         value: {
@@ -130,12 +159,21 @@ function mergeEntriesDeep(
           raw: eEntry.value.raw,
           entries: childResult.merged,
         },
-        action: childResult.injectedKeys.length > 0 ? "merged" : "skip",
+        action: childResult.injectedKeys.length > 0 || childResult.conflictKeys.length > 0 ? "merged" : "skip",
       });
 
-      injectedKeys.push(
-        ...childResult.injectedKeys.map((k) => `${tEntry.key}.${k}`),
-      );
+      // Track what happened at the parent level based on child results
+      if (childResult.injectedKeys.length > 0) {
+        injectedKeys.push(tEntry.key);
+      } else if (childResult.conflictKeys.length > 0) {
+        conflictKeys.push(tEntry.key);
+      } else {
+        // No injected or conflict keys in child, consider parent as kept
+        keptKeys.push(tEntry.key);
+      }
+
+      // Also keep track of the specific nested keys for detailed reporting
+      injectedKeys.push(...childResult.injectedKeys.map((k) => `${tEntry.key}.${k}`));
       keptKeys.push(...childResult.keptKeys.map((k) => `${tEntry.key}.${k}`));
       conflictKeys.push(
         ...childResult.conflictKeys.map((k) => `${tEntry.key}.${k}`),
@@ -161,6 +199,7 @@ function mergeEntriesDeep(
     // Literals → keep existing (user value wins)
     if (strategies.literals === "keep") {
       merged.push({ ...eEntry, action: "skip" });
+      keptKeys.push(eEntry.key);
       continue;
     }
 
@@ -169,11 +208,12 @@ function mergeEntriesDeep(
     conflictKeys.push(tEntry.key);
   }
 
-  // Existing-only entries → keep
-  for (const eEntry of existing) {
-    if (!processedKeys.has(eEntry.key)) {
-      merged.push({ ...eEntry, action: "keep" });
-      keptKeys.push(eEntry.key);
+  // Template-only entries → append at the end (new keys, nothing of the
+  // user's to reorder around).
+  for (const tEntry of template) {
+    if (!processedKeys.has(tEntry.key)) {
+      merged.push({ ...tEntry, action: "inject" });
+      injectedKeys.push(tEntry.key);
     }
   }
 
@@ -191,7 +231,7 @@ function areValuesIdentical(a: ObjValue, b: ObjValue): boolean {
 function unionArrays(a: ObjValue, b: ObjValue): string {
   const aItems = parseArrayItems(a.raw);
   const bItems = parseArrayItems(b.raw);
-  const unioned = [...new Set([...bItems, ...aItems])];
+  const unioned = [...new Set([...aItems, ...bItems])];
   return `[${unioned.join(", ")}]`;
 }
 

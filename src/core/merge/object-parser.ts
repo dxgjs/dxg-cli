@@ -1,8 +1,3 @@
-// Object parser for deep merge
-// Parses JS/TS object literals into entries, merges them, and reconstructs
-// Preserves trailing comments on values
-// Handles function calls as expression values (e.g., fn(arg, {...}))
-
 import {
   Project,
   SyntaxKind,
@@ -10,7 +5,7 @@ import {
   type PropertyAssignment,
 } from "ts-morph";
 import {
-  findLineCommentIndex,
+  findFirstCommentIndex,
   getLeadingWhitespace,
   trimQuotes,
   trimTrailingComma,
@@ -22,6 +17,13 @@ export interface ObjEntry {
   value: ObjValue;
   indent: string;
   trailingComment?: string;
+  /**
+   * True for a spread element (`...foo`) rather than a `key: value` pair.
+   * Spreads used to have no colon, so the parser just skipped the line —
+   * silently dropping `...foo` (and, worse, any override semantics it
+   * carried) from the reconstructed object. See parseObjectEntries.
+   */
+  isSpread?: boolean;
 }
 
 export interface ObjValue {
@@ -46,6 +48,7 @@ export interface MergedEntry {
   indent: string;
   trailingComment?: string;
   action: "inject" | "keep" | "skip" | "conflict" | "merged";
+  isSpread?: boolean;
 }
 
 /**
@@ -57,84 +60,300 @@ export function parseObjectEntries(raw: string): ObjEntry[] {
 
   if (!inner) return entries;
 
-  const lines = inner.split("\n");
-  let i = 0;
+  // Split the inner string by top-level commas to get property strings
+  const propertyStrings = splitByTopLevelCommas(inner);
 
-  while (i < lines.length) {
-    const line = lines[i];
-    const trimmed = line.trim();
+  let spreadCounter = 0;
 
-    if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/*")) {
-      i++;
+  for (const propStr of propertyStrings) {
+    const trimmed = propStr.trim();
+    if (!trimmed) continue;
+
+    // Check if this is a spread element (no colon at the top level)
+    if (!hasTopLevelColon(trimmed)) {
+      // It's a spread
+      // Extract the spread raw text (should be the entire trimmed string, possibly with a trailing comma? but we split by commas so no trailing comma)
+      let spreadRaw = trimmed;
+      // Remove trailing comma if present (shouldn't happen because we split by commas, but just in case)
+      if (spreadRaw.endsWith(",")) {
+        spreadRaw = spreadRaw.slice(0, -1).trimEnd();
+      }
+      spreadCounter++;
+      entries.push({
+        key: `...spread${spreadCounter}`,
+        keyRaw: spreadRaw,
+        value: { kind: "expression", raw: spreadRaw },
+        indent: getLeadingWhitespace(propStr), // indent of the original property string
+        trailingComment: undefined, // we don't handle trailing comments on spreads for simplicity
+        isSpread: true,
+      });
       continue;
     }
 
-    const indent = getLeadingWhitespace(line);
+    // It's a regular key-value property
+    // Split into key and value by the top-level colon
+    const colonIndex = findTopLevelColon(trimmed);
+    const keyRaw = trimmed.slice(0, colonIndex).trim();
+    let valueRaw = trimmed.slice(colonIndex + 1).trim();
 
-    // Capture trailing comment before cleaning
-    const commentIndex = findLineCommentIndex(trimmed);
-    const trailingComment =
-      commentIndex >= 0 ? trimmed.slice(commentIndex) : undefined;
-    const cleanLine = trailingComment
-      ? trimmed.slice(0, -trailingComment.length).trim()
-      : trimmed;
-
-    // Find the colon separator on the cleaned line
-    const colonIndex = findColonIndex(cleanLine);
-    if (colonIndex === -1) {
-      i++;
-      continue;
-    }
-
-    const keyRaw = cleanLine.slice(0, colonIndex).trim();
+    // Find the key (trimmed keyRaw, but also handle quoted keys)
     const key = trimQuotes(keyRaw);
-    let valueRaw = trimTrailingComma(cleanLine.slice(colonIndex + 1).trim());
 
-    // If value starts with { and doesn't contain arrow functions, capture the full multi-line object
-    if (valueRaw.startsWith("{") && !valueRaw.includes("=>")) {
-      const fullObj = extractMultiLineValue(lines, i, "{", "}");
-      if (fullObj) {
-        valueRaw = fullObj.value;
-        i = fullObj.endLine;
+    // Get indent from the original property string
+    const indent = getLeadingWhitespace(propStr);
+
+    // Check for trailing comment in the value string
+    const commentIndex = findFirstCommentIndex(valueRaw);
+    const trailingComment =
+      commentIndex >= 0 ? valueRaw.slice(commentIndex) : undefined;
+
+    // If we found a trailing comment, remove it from the valueRaw
+    if (trailingComment !== undefined) {
+      valueRaw = valueRaw.slice(0, commentIndex).trimEnd();
+
+      // If the valueRaw now ends with a comma, remove it (it was the separator)
+      if (valueRaw.endsWith(",")) {
+        valueRaw = valueRaw.slice(0, -1).trimEnd();
       }
     }
 
-    // If value starts with { and contains =>, capture full object first, then parse with ts-morph
-    if (valueRaw.startsWith("{") && valueRaw.includes("=>")) {
-      // First capture the full multi-line object
-      const fullObj = extractMultiLineValue(lines, i, "{", "}");
-      if (fullObj) {
-        valueRaw = fullObj.value;
-        i = fullObj.endLine;
-      }
-    }
-
-    // If value starts with [, capture the full multi-line array
-    if (valueRaw.startsWith("[")) {
-      const fullArr = extractMultiLineValue(lines, i, "[", "]");
-      if (fullArr) {
-        valueRaw = fullArr.value;
-        i = fullArr.endLine;
-      }
-    }
-
-    // If value is a function call spanning multiple lines, capture it
-    if (valueRaw.includes("(") && !isBalanced(valueRaw)) {
-      const fullExpr = extractMultiLineExpression(lines, i);
-      if (fullExpr) {
-        valueRaw = fullExpr.value;
-        i = fullExpr.endLine;
-      }
-    }
-
+    // Parse the value
     const value = parseValue(valueRaw);
-    entries.push({ key, keyRaw, value, indent, trailingComment });
-    i++;
+
+    entries.push({
+      key,
+      keyRaw,
+      value,
+      indent,
+      trailingComment,
+    });
   }
 
   return entries;
 }
 
+/**
+ * Split a string by commas that are at the top level (not inside {}, [], (), or string literals).
+ */
+function splitByTopLevelCommas(str: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let braces = 0;
+  let brackets = 0;
+  let parens = 0;
+  let inString: string | null = null; // null, or '"', "'", or '`'
+
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i];
+
+    if (inString) {
+      if (c === '\\\\') {
+        // Escape next character
+        current += c;
+        i++;
+        if (i < str.length) {
+          current += str[i];
+        }
+        continue;
+      }
+      if (c === inString) {
+        inString = null;
+      }
+      current += c;
+      continue;
+    }
+
+    if (c === '"' || c === "'" || c === '`') {
+      inString = c;
+      current += c;
+      continue;
+    }
+
+    if (c === '{') {
+      braces++;
+      current += c;
+      continue;
+    }
+    if (c === '}') {
+      braces--;
+      current += c;
+      continue;
+    }
+    if (c === '[') {
+      brackets++;
+      current += c;
+      continue;
+    }
+    if (c === ']') {
+      brackets--;
+      current += c;
+      continue;
+    }
+    if (c === '(') {
+      parens++;
+      current += c;
+      continue;
+    }
+    if (c === ')') {
+      parens--;
+      current += c;
+      continue;
+    }
+
+    if (c === ',' && braces === 0 && brackets === 0 && parens === 0) {
+      // Top-level comma: split here
+      parts.push(current);
+      current = '';
+      continue;
+    }
+
+    current += c;
+  }
+
+  // Push the last part
+  parts.push(current);
+  return parts;
+}
+
+/**
+ * Check if the string has a colon at the top level (not inside {}, [], (), or string literals).
+ */
+function hasTopLevelColon(str: string): boolean {
+  let braces = 0;
+  let brackets = 0;
+  let parens = 0;
+  let inString: string | null = null;
+
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i];
+
+    if (inString) {
+      if (c === '\\\\') {
+        i++;
+        continue;
+      }
+      if (c === inString) {
+        inString = null;
+      }
+      continue;
+    }
+
+    if (c === '"' || c === "'" || c === '`') {
+      inString = c;
+      continue;
+    }
+
+    if (c === '{') {
+      braces++;
+      continue;
+    }
+    if (c === '}') {
+      braces--;
+      continue;
+    }
+    if (c === '[') {
+      brackets++;
+      continue;
+    }
+    if (c === ']') {
+      brackets--;
+      continue;
+    }
+    if (c === '(') {
+      parens++;
+      continue;
+    }
+    if (c === ')') {
+      parens--;
+      continue;
+    }
+
+    if (c === ':' && braces === 0 && brackets === 0 && parens === 0) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Find the index of the top-level colon (not inside {}, [], (), or string literals).
+ */
+function findTopLevelColon(str: string): number {
+  let braces = 0;
+  let brackets = 0;
+  let parens = 0;
+  let inString: string | null = null;
+
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i];
+
+    if (inString) {
+      if (c === '\\\\') {
+        i++;
+        continue;
+      }
+      if (c === inString) {
+        inString = null;
+      }
+      continue;
+    }
+
+    if (c === '"' || c === "'" || c === '`') {
+      inString = c;
+      continue;
+    }
+
+    if (c === '{') {
+      braces++;
+      continue;
+    }
+    if (c === '}') {
+      braces--;
+      continue;
+    }
+    if (c === '[') {
+      brackets++;
+      continue;
+    }
+    if (c === ']') {
+      brackets--;
+      continue;
+    }
+    if (c === '(') {
+      parens++;
+      continue;
+    }
+    if (c === ')') {
+      parens--;
+      continue;
+    }
+
+    if (c === ':' && braces === 0 && brackets === 0 && parens === 0) {
+      return i;
+    }
+  }
+
+  return -1; // should not happen if hasTopLevelColon returned true
+}
+
+/**
+ * Extract the inner content between the outer braces of an object literal.
+ */
+function extractInner(raw: string): string | null {
+  const start = raw.indexOf("{");
+  if (start === -1) return null;
+
+  const end = raw.lastIndexOf("}");
+  if (end === -1) return null;
+
+  return raw.slice(start + 1, end);
+}
+
+/**
+ * Check if a string is balanced in terms of braces, brackets, and parentheses.
+ * Also handles string literals to avoid counting brackets inside them.
+ */
 function isBalanced(str: string): boolean {
   let parens = 0;
   let braces = 0;
@@ -166,6 +385,10 @@ function isBalanced(str: string): boolean {
   return parens === 0 && braces === 0 && brackets === 0;
 }
 
+/**
+ * Extract a multi-line expression that may be unbalanced.
+ * Used for spread elements and function calls.
+ */
 function extractMultiLineExpression(
   lines: string[],
   startLine: number,
@@ -173,10 +396,10 @@ function extractMultiLineExpression(
   const parts: string[] = [];
   let j = startLine;
   const firstLine = lines[startLine].trim();
-
-  const colonIndex = findColonIndex(firstLine);
   const valueStart =
-    colonIndex !== -1 ? firstLine.slice(colonIndex + 1).trim() : firstLine;
+    firstLine.indexOf(":") !== -1
+      ? firstLine.slice(firstLine.indexOf(":") + 1).trim()
+      : firstLine;
   parts.push(valueStart);
 
   if (isBalanced(valueStart)) {
@@ -200,27 +423,9 @@ function extractMultiLineExpression(
   return null;
 }
 
-function findColonIndex(str: string): number {
-  let inString: string | null = null;
-  for (let i = 0; i < str.length; i++) {
-    const c = str[i];
-    if (inString) {
-      if (c === "\\") {
-        i++;
-        continue;
-      }
-      if (c === inString) inString = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === "`") {
-      inString = c;
-      continue;
-    }
-    if (c === ":") return i;
-  }
-  return -1;
-}
-
+/**
+ * Extract a multi-line value (object or array) given the opening and closing characters.
+ */
 function extractMultiLineValue(
   lines: string[],
   startLine: number,
@@ -277,7 +482,10 @@ function extractMultiLineValue(
     parts.push(line);
     for (const c of line) {
       if (inString) {
-        if (c === "\\") continue;
+        if (c === "\\") {
+          k++;
+          continue;
+        }
         if (c === inString) inString = null;
         continue;
       }
@@ -295,16 +503,33 @@ function extractMultiLineValue(
   return { value: parts.join("\n"), endLine: j };
 }
 
-function extractInner(raw: string): string | null {
-  const start = raw.indexOf("{");
-  if (start === -1) return null;
-
-  const end = raw.lastIndexOf("}");
-  if (end === -1) return null;
-
-  return raw.slice(start + 1, end);
+/**
+ * Find the colon index in a string, ignoring escaped quotes.
+ */
+function findColonIndex(str: string): number {
+  let inString: string | null = null;
+  for (let i = 0; i < str.length; i++) {
+    const c = str[i];
+    if (inString) {
+      if (c === "\\") {
+        i++;
+        continue;
+      }
+      if (c === inString) inString = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      inString = c;
+      continue;
+    }
+    if (c === ":") return i;
+  }
+  return -1;
 }
 
+/**
+ * Parse a raw string value into an ObjValue.
+ */
 function parseValue(raw: string): ObjValue {
   const trimmed = raw.trim();
 
@@ -358,6 +583,9 @@ function parseValue(raw: string): ObjValue {
   return { kind: "expression", raw: trimmed };
 }
 
+/**
+ * Parse a complex object with ts-morph (used when the object contains arrow functions).
+ */
 function parseComplexObjectWithTsMorph(raw: string): ObjValue {
   try {
     const project = new Project({ useInMemoryFileSystem: true });
@@ -394,7 +622,9 @@ function parseComplexObjectWithTsMorph(raw: string): ObjValue {
 
       if (!init) {
         value = { kind: "undefined", raw: "undefined" };
-      } else if (init.getKind() === SyntaxKind.ObjectLiteralExpression) {
+      } else if (
+        init.getKind() === SyntaxKind.ObjectLiteralExpression
+      ) {
         value = parseComplexObjectWithTsMorph(init.getText());
       } else if (
         init.getKind() === SyntaxKind.StringLiteral ||
@@ -464,12 +694,18 @@ export function reconstructObject(
     const rawEndsWithComma =
       !isObjectOrArray && entry.value.raw.trimEnd().endsWith(",");
     const comma = i < entries.length - 1 && !rawEndsWithComma ? "," : "";
-    const keyStr = entry.keyRaw.match(/^[a-zA-Z_$][\w$]*$/)
-      ? entry.keyRaw
-      : entry.keyRaw;
     const trail = (entry as ObjEntry).trailingComment
       ? " " + (entry as ObjEntry).trailingComment
       : "";
+
+    if (entry.isSpread) {
+      lines.push(`${innerIndent}${entry.value.raw}${trail}${comma}`);
+      continue;
+    }
+
+    const keyStr = entry.keyRaw.match(/^[a-zA-Z_$][\w$]*$/)
+      ? entry.keyRaw
+      : entry.keyRaw;
 
     if (
       entry.value.kind === "object" &&
@@ -482,13 +718,13 @@ export function reconstructObject(
         innerIndent,
         childIndent,
       );
-      lines.push(`${innerIndent}${keyStr}: ${childStr}${comma}${trail}`);
+      lines.push(`${innerIndent}${keyStr}: ${childStr}${trail}${comma}`);
     } else if (entry.value.kind === "object") {
-      lines.push(`${innerIndent}${keyStr}: {}${comma}${trail}`);
+      lines.push(`${innerIndent}${keyStr}: {}${trail}${comma}`);
     } else if (entry.value.kind === "array") {
-      lines.push(`${innerIndent}${keyStr}: ${entry.value.raw}${comma}${trail}`);
+      lines.push(`${innerIndent}${keyStr}: ${entry.value.raw}${trail}${comma}`);
     } else {
-      lines.push(`${innerIndent}${keyStr}: ${entry.value.raw}${comma}${trail}`);
+      lines.push(`${innerIndent}${keyStr}: ${entry.value.raw}${trail}${comma}`);
     }
   }
 

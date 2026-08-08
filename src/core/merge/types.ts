@@ -7,6 +7,15 @@ export interface MergeBlock {
   name: string;
   key: string;
   raw: string;
+  /**
+   * The block's own text, excluding any leading gap (blank lines/comments
+   * between the previous statement and this one) that `raw` absorbs to
+   * guarantee lossless reconstruction — see extractor.ts. Used for
+   * identical/conflict comparisons so incidental surrounding whitespace or
+   * comments don't cause two structurally-identical statements to be
+   * reported as differing. Falls back to `raw` when absent.
+   */
+  matchText?: string;
   node?: Node;
   fields?: MergeField[];
 }

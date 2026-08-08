@@ -26,9 +26,20 @@ export function mergeImports(
     return existingImport;
   }
 
-  const allNamed = [
-    ...new Set([...existing.namedImports, ...template.namedImports]),
-  ].sort();
+  // Keyed by the LOCAL (possibly aliased) name so `Foo` and `Foo as Bar`
+  // are never collapsed into one another — losing an alias here would
+  // leave any code in the file that references `Bar` pointing at nothing.
+  const namedByLocalName = new Map<string, NamedImport>();
+  for (const named of [...existing.namedImports, ...template.namedImports]) {
+    // existing wins on an exact local-name collision (same rule as the
+    // rest of mergeTS: the user's file wins over the template).
+    if (!namedByLocalName.has(named.localName)) {
+      namedByLocalName.set(named.localName, named);
+    }
+  }
+  const allNamed = [...namedByLocalName.values()].sort((a, b) =>
+    a.localName.localeCompare(b.localName),
+  );
   const moduleSpecifier = existing.moduleSpecifier || template.moduleSpecifier;
   const defaultImport = existing.defaultImport || template.defaultImport;
   const isTypeOnly = existing.isTypeOnly && template.isTypeOnly;
@@ -46,7 +57,9 @@ export function mergeImports(
   }
 
   if (allNamed.length > 0) {
-    parts.push(`{ ${allNamed.join(", ")} }`);
+    parts.push(
+      `{ ${allNamed.map((n) => (n.aliasName ? `${n.importedName} as ${n.aliasName}` : n.localName)).join(", ")} }`,
+    );
   }
 
   parts.push("from");
@@ -55,11 +68,20 @@ export function mergeImports(
   return parts.join(" ") + ";";
 }
 
+interface NamedImport {
+  /** The exported name on the other side, e.g. `Foo` in `Foo as Bar`. */
+  importedName: string;
+  /** The alias, if any — `Bar` in `Foo as Bar`. */
+  aliasName: string | null;
+  /** What code in this file actually refers to it: aliasName ?? importedName. */
+  localName: string;
+}
+
 function parseImport(raw: string): {
   moduleSpecifier: string;
   defaultImport: string | null;
   namespaceImport: string | null;
-  namedImports: string[];
+  namedImports: NamedImport[];
   isTypeOnly: boolean;
 } | null {
   try {
@@ -78,7 +100,16 @@ function parseImport(raw: string): {
       moduleSpecifier: declaration.getModuleSpecifierValue(),
       defaultImport: declaration.getDefaultImport()?.getText() ?? null,
       namespaceImport: declaration.getNamespaceImport()?.getText() ?? null,
-      namedImports: declaration.getNamedImports().map((imp) => imp.getName()),
+      namedImports: declaration.getNamedImports().map((imp) => {
+        const aliasNode = imp.getAliasNode();
+        const importedName = imp.getNameNode().getText();
+        const aliasName = aliasNode ? aliasNode.getText() : null;
+        return {
+          importedName,
+          aliasName,
+          localName: aliasName ?? importedName,
+        };
+      }),
       isTypeOnly: declaration.isTypeOnly(),
     };
 
