@@ -148,10 +148,6 @@ function mergeEntriesDeep(
         strategies,
       );
 
-      const hadChanges = childResult.injectedKeys.length > 0 ||
-                     childResult.keptKeys.length > 0 ||
-                     childResult.conflictKeys.length > 0;
-
       merged.push({
         ...eEntry,
         value: {

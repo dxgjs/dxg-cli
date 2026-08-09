@@ -59,7 +59,7 @@ export function parsePrismaBlocks(src: string): MergeBlock[] {
       // 1. contentAfterBrace (remaining part of the line with the opening brace)
       // 2. lines[i+1], lines[i+2], etc.
 
-      const processLine = (lineContent: string, lineNum: number): boolean => {
+      const processLine = (lineContent: string): boolean => {
         const trimmed = lineContent.trim();
 
         if (trimmed.includes("{")) {
@@ -124,7 +124,7 @@ export function parsePrismaBlocks(src: string): MergeBlock[] {
       // Process the content after the brace on the same line (if any)
       let blockFinished = false;
       if (contentAfterBrace !== "") {
-        if (processLine(contentAfterBrace, i)) {
+        if (processLine(contentAfterBrace)) {
           blockFinished = true;
         }
       }
@@ -133,7 +133,7 @@ export function parsePrismaBlocks(src: string): MergeBlock[] {
       // process subsequent lines from the array.
       if (!blockFinished) {
         while (i < lines.length) {
-          if (processLine(lines[i], i)) {
+          if (processLine(lines[i])) {
             i++; // Move past the line with the closing brace
             break;
           }

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { tryDeepMerge } from "./deep-merge";
+import { DEFAULT_STRATEGIES } from "./types";
 
 describe("deep-merge", () => {
   it("handles empty objects", () => {
@@ -20,18 +21,18 @@ describe("deep-merge", () => {
     const result = tryDeepMerge(
       `{ count: 1 }`,
       `{ count: 2 }`,
-      { literals: "keep" }
+      { ...DEFAULT_STRATEGIES, literals: "keep" }
     );
     expect(result?.output).toMatch(/count: 2/);
     expect(result?.keptKeys).toContain("count");
     expect(result?.hadConflict).toBe(false);
   });
 
-  it("detects conflicts when literals strategy is 'conflict'", () => {
+  it("detects conflicts when literals strategy is 'replace'", () => {
     const result = tryDeepMerge(
       `{ count: 1 }`,
       `{ count: 2 }`,
-      { literals: "conflict" }
+      { ...DEFAULT_STRATEGIES, literals: "replace" }
     );
     expect(result?.hadConflict).toBe(true);
     expect(result?.conflictKeys).toContain("count");
@@ -56,7 +57,7 @@ describe("deep-merge", () => {
     const result = tryDeepMerge(
       `{ items: [1, 2] }`,
       `{ items: [2, 3] }`,
-      { arrays: "union" }
+      { ...DEFAULT_STRATEGIES, arrays: "union" }
     );
     expect(result?.output).toMatch(/items: \[1, 2, 3\]/);
     expect(result?.hadConflict).toBe(false);
@@ -149,7 +150,7 @@ describe("deep-merge", () => {
     const result = tryDeepMerge(
       `{ user: { name: "John", age: 25 } }`,
       `{ user: { name: "Jane", age: 30 } }`,
-      { literals: "conflict" }
+      { ...DEFAULT_STRATEGIES, literals: "replace" }
     );
     expect(result?.hadConflict).toBe(true);
     expect(result?.conflictKeys).toContain("user");
