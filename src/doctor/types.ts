@@ -1,6 +1,7 @@
 // Doctor check types
 
 import type { ProjectContext } from "../core/context/types";
+import type { ProjectAnalysis } from "../core/analyzer/types";
 
 export interface DoctorCheck {
   label: string;
@@ -16,4 +17,9 @@ export interface DoctorItem {
   status: "ok" | "warning" | "error";
   message: string;
   action?: string;
+}
+
+export interface DoctorOutput {
+  analysis: ProjectAnalysis;
+  checkResults: { label: string; items: DoctorItem[] }[];
 }

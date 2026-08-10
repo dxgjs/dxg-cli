@@ -69,7 +69,7 @@ export async function writeTrackedFile(
     } else {
       recordOperation(context, {
         type: "modify",
-        description: `Would update ${relativePath}`,
+        description: `Would modify ${relativePath}`,
         filePath: relativePath,
       });
     }

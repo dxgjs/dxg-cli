@@ -17,6 +17,9 @@ export interface FrameworkAnalysis {
   name: "next" | null;
   version?: string;
   srcDir: string;
+  isTypeScript: boolean;
+  router: "app" | "pages" | "unknown";
+  configFiles: string[];
 }
 
 export interface LanguageAnalysis {

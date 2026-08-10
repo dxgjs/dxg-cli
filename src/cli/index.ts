@@ -19,11 +19,12 @@ import type {
 import {
   CliError,
   PreconditionError,
-  UserCancelledError,
 } from "../core/errors";
-import { terminal, isDebugEnabled } from "../core/terminal";
-import { buildJsonEnvelope, serializeEnvelope } from "./json-output";
+import { terminal, isDebugEnabled, terminalSymbols, displayPath } from "../core/terminal";
+import { buildJsonEnvelope, serializeEnvelope, toJsonOperation, toJsonError, type JsonEnvelope, type JsonOperation, type JsonError } from "./json-output";
 import { printOperationSummary } from "./operation-summary";
+import type { Result } from "../core/result";
+import type { DoctorOutput } from "../doctor/types";
 
 declare const __DXG_VERSION__: string;
 
@@ -134,12 +135,31 @@ program
     setContext(context);
   })
   .hook("postAction", () => {
+    // If we have already emitted JSON (via the command's own action), skip the standard emission.
+    if (sharedContext?._jsonEmitted) {
+      delete sharedContext._jsonEmitted;
+      return;
+    }
     // Success path: the command's action ran to completion. In --json
     // mode emit the outcome envelope now (the failure path is handled by
     // the global catch below). A no-op when --json is off.
     if (!jsonMode) return;
     emitJsonEnvelope(sharedContext, undefined);
   });
+
+// Global error handler for command execution errors
+program.on('error', (err) => {
+  if (jsonMode) {
+    // In JSON mode, output JSON error envelope
+    emitJsonEnvelope(sharedContext, err);
+  } else {
+    // In non-JSON mode, use Terminal.error for proper formatting
+    terminal.error(err);
+  }
+  // Exit with the error's exitCode if available, otherwise default to 1
+  const exitCode = err instanceof CliError ? err.exitCode : 1;
+  process.exit(exitCode);
+});
 
 /** Resolve the full command path (e.g. "add auth") for the JSON envelope. */
 function resolveCommandPath(command: Command): string {
@@ -166,7 +186,286 @@ function emitJsonEnvelope(
   process.stdout.write(`${serializeEnvelope(envelope)}\n`);
 }
 
-// ─── Init ────────────────────────────────────────────────
+/**
+ * Build a JSON envelope for the doctor command output.
+ */
+function buildDoctorJsonEnvelope(
+  result: DoctorOutput,
+  version: string,
+  context: ProjectContext | null
+): JsonEnvelope {
+  const { analysis, checkResults } = result;
+
+  // Compute overall status for the result
+  let hasErrors = false;
+  let hasWarnings = false;
+
+  for (const { items } of checkResults) {
+    for (const item of items) {
+      if (item.status === "error") {
+        hasErrors = true;
+        break;
+      }
+      if (item.status === "warning") {
+        hasWarnings = true;
+      }
+    }
+    if (hasErrors) break;
+  }
+
+  // Doctor command doesn't have traditional operations like file creation, etc.
+  // So we return an empty operations array
+  const operations: JsonOperation[] = [];
+
+  // Convert analysis to diagnostics
+  const diagnostics: Record<string, any> = {
+    framework: analysis.framework,
+    language: analysis.language,
+    packageManager: analysis.packageManager,
+    tailwind: analysis.tailwind,
+    ui: analysis.ui,
+    database: analysis.database,
+    auth: analysis.auth,
+    structure: analysis.structure,
+  };
+
+  // Convert check results to warnings and errors
+  const warnings: Array<{ code?: string; message: string }> = [];
+  const errors: Array<{ title: string; code?: string; reason: string; fixes?: string[] }> = [];
+
+  for (const { label, items } of checkResults) {
+    for (const item of items) {
+      if (item.status === "warning") {
+        warnings.push({
+          message: `${label}: ${item.message}`,
+          ...(item.action !== undefined ? { code: `${label.toLowerCase().replace(/\s+/g, '-')}-warning` } : {}),
+        });
+      } else if (item.status === "error") {
+        errors.push({
+          title: `${label} check failed`,
+          reason: item.message,
+          ...(item.action !== undefined ? { fixes: [item.action] } : {}),
+          ...(label !== undefined ? { code: `${label.toLowerCase().replace(/\s+/g, '-')}-error` } : {}),
+        });
+      }
+    }
+  }
+
+  // Determine result status
+  let resultStatus: 'success' | 'error' | 'warning' = 'success';
+  if (hasErrors) {
+    resultStatus = 'error';
+  } else if (hasWarnings) {
+    resultStatus = 'warning';
+  }
+
+  return {
+    dxg: 1,
+    command: "doctor",
+    result: {
+      status: resultStatus,
+      message: hasErrors
+        ? `${errors.length} error${errors.length === 1 ? '' : 's'} detected`
+        : hasWarnings
+          ? `${warnings.length} warning${warnings.length === 1 ? '' : 's'} detected`
+          : 'All checks passed',
+    },
+    operations,
+    diagnostics,
+    warnings,
+    nextSteps: [], // Doctor doesn't provide specific next steps in JSON
+    dryRun: (context?.mode === "dry-run") || false,
+    errors,
+  };
+}
+
+/**
+ * Format doctor output in verbose mode.
+ */
+function formatDoctorOutputVerbose(ctx: ProjectContext, result: DoctorOutput): void {
+  const { analysis, checkResults } = result;
+
+  // Header
+  terminal.info("Project health check");
+  terminal.blank();
+
+  // Analysis overview (similar to printAnalysisSummary but using terminal.success/warning/etc.)
+  terminal.verbose("Project overview:");
+
+  // Framework
+  const fw = analysis.framework;
+  if (fw) {
+    terminal.verbose(
+      `Framework: ${fw.detected ? (fw.name ?? "detected") : "not detected"}${fw.version ? ` ${fw.version}` : ""}`,
+    );
+    if (fw.configFiles.length > 0) {
+      terminal.verbose(`Config: ${fw.configFiles.join(", ")}`);
+    }
+  } else {
+    terminal.verbose("Framework: not detected");
+  }
+
+  // Language
+  terminal.verbose(`Language: ${analysis.language.type}`);
+
+  // Package manager
+  terminal.verbose(`Package manager: ${analysis.packageManager.name}`);
+
+  // Tailwind
+  const tw = analysis.tailwind;
+  terminal.verbose(
+    `Tailwind: ${tw.configured ? tw.version : "not configured"}`,
+  );
+
+  // shadcn/ui
+  const ui = analysis.ui;
+  terminal.verbose(
+    `shadcn/ui: ${ui.configured ? "initialized" : "not initialized"}`,
+  );
+
+  // Database
+  const db = analysis.database;
+  terminal.verbose(
+    `Database: ${db.configured ? `${db.orm} (${db.provider})` : "not configured"}`,
+  );
+
+  // Auth
+  const auth = analysis.auth;
+  terminal.verbose(
+    `Auth: ${auth.configured ? (auth.provider ?? "configured") : "not configured"}`,
+  );
+
+  // Structure
+  const s = analysis.structure;
+  terminal.verbose(`Structure: ${s.hasSrcDir ? "src/" : "root"}`);
+  terminal.verbose(`Components: ${displayPath(s.componentsDir, ctx.rootPath)}`);
+  terminal.verbose(`Lib: ${displayPath(s.libDir, ctx.rootPath)}`);
+
+  terminal.blank();
+  terminal.verbose("Detailed checks:");
+
+  // Individual checks
+  for (const { label, items } of checkResults) {
+    terminal.verbose(`${label}:`);
+
+    for (const item of items) {
+      if (item.status === "ok") {
+        terminal.success(item.message);
+      } else if (item.status === "warning") {
+        terminal.warning(item.message);
+      } else {
+        terminal.error(item.message, {
+          title: `${label} check failed`,
+          fix: item.action ?? "Review the project configuration",
+        });
+      }
+      if (item.action) {
+        terminal.verbose(`Fix: ${item.action}`);
+      }
+    }
+    terminal.blank();
+  }
+
+  // Final summary
+  let allOk = true;
+  for (const checkResult of checkResults) {
+    for (const item of checkResult.items) {
+      if (item.status !== "ok") {
+        allOk = false;
+        break;
+      }
+    }
+    if (!allOk) break;
+  }
+
+  if (allOk) {
+    terminal.success("All checks passed");
+  } else {
+    terminal.warning("Some checks need attention; review the messages above");
+  }
+}
+
+/**
+ * Format doctor output in normal mode.
+ */
+function formatDoctorOutputNormal(_ctx: ProjectContext, result: DoctorOutput): void {
+  const { checkResults } = result;
+
+  // We'll create a summary similar to the verbose mode but without the details.
+  // We'll print groups with status and any warnings/errors.
+
+  // Header
+  terminal.info("Project health check");
+
+  // Individual checks
+  for (const { label, items } of checkResults) {
+    // Determine the worst status in the group
+    let status: "ok" | "warning" | "error" = "ok";
+    for (const item of items) {
+      if (item.status === "error") {
+        status = "error";
+        break;
+      }
+      if (item.status === "warning") {
+        status = "warning";
+      }
+    }
+
+    // Print the group label and status
+    let prefix: string = "";
+    if (status === "error") {
+      prefix = `${terminalSymbols.error} `;
+    } else if (status === "warning") {
+      prefix = `${terminalSymbols.warning} `;
+    } else {
+      prefix = `${terminalSymbols.success} `;
+    }
+    terminal.raw(`${prefix}${label}`);
+
+    // Print each item in the group
+    for (const item of items) {
+      let itemPrefix = "  ";
+      if (item.status === "ok") {
+        itemPrefix += `${terminalSymbols.success} `;
+      } else if (item.status === "warning") {
+        itemPrefix += `${terminalSymbols.warning} `;
+      } else {
+        itemPrefix += `${terminalSymbols.error} `;
+      }
+      terminal.raw(`${itemPrefix}${item.message}`);
+      if (item.action) {
+        terminal.raw(`    Fix: ${item.action}`);
+      }
+    }
+    terminal.blank();
+  }
+
+  // Final summary
+  let allOk = true;
+  let warningCount = 0;
+  let errorCount = 0;
+  for (const { items } of checkResults) {
+    for (const item of items) {
+      if (item.status === "warning") warningCount++;
+      if (item.status === "error") {
+        errorCount++;
+        allOk = false;
+      }
+    }
+  }
+
+  if (allOk && warningCount === 0) {
+    terminal.success("All checks passed");
+  } else {
+    let summary = "";
+    if (errorCount > 0) summary += `${errorCount} error${errorCount === 1 ? "" : "s"}, `;
+    if (warningCount > 0) summary += `${warningCount} warning${warningCount === 1 ? "" : "s"}, `;
+    if (summary.length > 2) {
+      summary = summary.slice(0, -2); // remove trailing ", "
+    }
+    terminal.warning(`${summary} need attention`);
+  }
+}// ─── Init ────────────────────────────────────────────────
 program
   .command("init")
   .description("Initialize DXG configuration in an existing project")
@@ -305,7 +604,113 @@ add
     }
 
     await runPipeline(plan, ctx);
-    printOperationSummary(ctx);
+    const result = ctx._commandResult as Result | undefined;
+    delete ctx._commandResult;
+    if (jsonMode) {
+      // Determine result status
+      let hasErrors = false;
+      let hasWarnings = false;
+
+      if (result) {
+        if (result.errors && result.errors.length > 0) {
+          hasErrors = true;
+        }
+        if (result.warnings && result.warnings.length > 0) {
+          hasWarnings = true;
+        }
+      }
+
+      // Convert diagnostics from Result to the format expected by the contract
+      const diagnostics: Record<string, any> = {};
+      if (result && result.diagnostics) {
+        for (const diagnostic of result.diagnostics) {
+          if (!diagnostics[diagnostic.type]) {
+            diagnostics[diagnostic.type] = [];
+          }
+          diagnostics[diagnostic.type].push(diagnostic);
+        }
+      }
+
+      // Convert warnings from Result to the format expected by the contract
+      const warnings: Array<{ code?: string; message: string }> = [];
+      if (result && result.warnings) {
+        for (const warning of result.warnings) {
+          warnings.push({
+            message: warning.message,
+            ...(warning.code !== undefined ? { code: warning.code } : {}),
+          });
+        }
+      }
+
+      // Convert nextSteps from Result to the format expected by the contract
+      const nextSteps: Array<{ description: string; command?: string }> = [];
+      if (result && result.nextSteps) {
+        for (const step of result.nextSteps) {
+          nextSteps.push({
+            description: step.description,
+            ...(step.command !== undefined ? { command: step.command } : {}),
+          });
+        }
+      }
+
+      const envelope: JsonEnvelope = {
+        dxg: 1,
+        command: commandPath,
+        result: {
+          status: hasErrors
+            ? 'error'
+            : hasWarnings
+              ? 'warning'
+              : 'success',
+          message: hasErrors
+            ? `${result?.errors?.length ?? 0} error${(result?.errors?.length ?? 0) === 1 ? '' : 's'}`
+            : hasWarnings
+              ? `${result?.warnings?.length ?? 0} warning${(result?.warnings?.length ?? 0) === 1 ? '' : 's'}`
+              : 'All operations completed successfully',
+        },
+        operations: ctx.operations
+          ? ctx.operations.map(toJsonOperation)
+          : [],
+        diagnostics,
+        warnings,
+        nextSteps,
+        dryRun: (result && result.dryRun) || false,
+        errors: hasErrors
+          ? (result && result.errors)
+            ? result.errors.map(err => {
+                const base = {
+                  title: err.message,
+                  reason: err.message,
+                };
+                if (err instanceof CliError && err.fix !== undefined) {
+                  return {
+                    ...base,
+                    fixes: Array.isArray(err.fix) ? err.fix : [err.fix],
+                  };
+                }
+                return base;
+              })
+            : []
+          : [],
+      };
+
+      process.stdout.write(`${serializeEnvelope(envelope)}\n`);
+      // Set a flag to tell the postAction hook to skip
+      if (ctx) ctx._jsonEmitted = true;
+      return;
+    }
+
+    if (ctx.verbose || ctx.force) {
+      printOperationSummary(ctx);
+    } else {
+      // In normal mode, print only the count lines of the operation summary
+      const { summarizeOperations } = await import("./operation-summary");
+      const summary = summarizeOperations(ctx);
+      if (summary.groups.length === 0) return;
+      for (const group of summary.groups) {
+        terminal.raw(`${group.countLabel}: ${group.items.length}\n`);
+      }
+    }
   });
 
 // ─── Add Database ────────────────────────────────────────
@@ -347,7 +752,110 @@ add
       }
 
       await runPipeline(plan, ctx);
-      printOperationSummary(ctx);
+      const result = ctx._commandResult as Result | undefined;
+      delete ctx._commandResult;
+      if (jsonMode) {
+        // Determine result status
+        let hasErrors = false;
+        let hasWarnings = false;
+
+        if (result) {
+          if (result.errors && result.errors.length > 0) {
+            hasErrors = true;
+          }
+          if (result.warnings && result.warnings.length > 0) {
+            hasWarnings = true;
+          }
+        }
+
+        // Convert diagnostics from Result to the format expected by the contract
+        const diagnostics: Record<string, any> = {};
+        if (result && result.diagnostics) {
+          for (const [key, value] of Object.entries(result.diagnostics)) {
+            diagnostics[key] = value;
+          }
+        }
+
+        // Convert warnings from Result to the format expected by the contract
+        const warnings: Array<{ code?: string; message: string }> = [];
+        if (result && result.warnings) {
+          for (const warning of result.warnings) {
+            warnings.push({
+              message: warning.message,
+              ...(warning.code !== undefined ? { code: warning.code } : {}),
+            });
+          }
+        }
+
+        // Convert nextSteps from Result to the format expected by the contract
+        const nextSteps: Array<{ description: string; command?: string }> = [];
+        if (result && result.nextSteps) {
+          for (const step of result.nextSteps) {
+            nextSteps.push({
+              description: step.description,
+              ...(step.command !== undefined ? { command: step.command } : {}),
+            });
+          }
+        }
+
+        const envelope: JsonEnvelope = {
+          dxg: 1,
+          command: commandPath,
+          result: {
+            status: hasErrors
+              ? 'error'
+              : hasWarnings
+                ? 'warning'
+                : 'success',
+            message: hasErrors
+              ? `${result?.errors?.length ?? 0} error${(result?.errors?.length ?? 0) === 1 ? '' : 's'}`
+              : hasWarnings
+                ? `${result?.warnings?.length ?? 0} warning${(result?.warnings?.length ?? 0) === 1 ? '' : 's'}`
+                : 'All operations completed successfully',
+          },
+          operations: ctx.operations
+            ? ctx.operations.map(toJsonOperation)
+            : [],
+          diagnostics,
+          warnings,
+          nextSteps,
+          dryRun: (result && result.dryRun) || false,
+          errors: hasErrors
+            ? (result && result.errors)
+              ? result.errors.map(err => {
+                  const base = {
+                    title: err.message,
+                    reason: err.message,
+                  };
+                  if (err instanceof CliError && err.fix !== undefined) {
+                    return {
+                      ...base,
+                      fixes: Array.isArray(err.fix) ? err.fix : [err.fix],
+                    };
+                  }
+                  return base;
+                })
+              : []
+            : [],
+        };
+
+        process.stdout.write(`${serializeEnvelope(envelope)}\n`);
+        // Set a flag to tell the postAction hook to skip
+        if (ctx) ctx._jsonEmitted = true;
+        return;
+      }
+
+      if (ctx.verbose || ctx.force) {
+        printOperationSummary(ctx);
+      } else {
+        // In normal mode, print only the count lines of the operation summary
+        const { summarizeOperations } = await import("./operation-summary");
+        const summary = summarizeOperations(ctx);
+        if (summary.groups.length === 0) return;
+        for (const group of summary.groups) {
+          terminal.raw(`${group.countLabel}: ${group.items.length}\n`);
+        }
+      }
 
       // Print next steps
       const { DatabaseGenerator } =
@@ -403,6 +911,102 @@ add
     const plan = await buildPlan("add-auth", ctx);
 
     await runPipeline(plan, ctx);
+    const result = ctx._commandResult as Result | undefined;
+    delete ctx._commandResult;
+    if (jsonMode) {
+      // Determine result status
+      let hasErrors = false;
+      let hasWarnings = false;
+
+      if (result) {
+        if (result.errors && result.errors.length > 0) {
+          hasErrors = true;
+        }
+        if (result.warnings && result.warnings.length > 0) {
+          hasWarnings = true;
+        }
+      }
+
+      // Convert diagnostics from Result to the format expected by the contract
+      const diagnostics: Record<string, any> = {};
+      if (result && result.diagnostics) {
+        for (const diagnostic of result.diagnostics) {
+          if (!diagnostics[diagnostic.type]) {
+            diagnostics[diagnostic.type] = [];
+          }
+          diagnostics[diagnostic.type].push(diagnostic);
+        }
+      }
+
+      // Convert warnings from Result to the format expected by the contract
+      const warnings: Array<{ code?: string; message: string }> = [];
+      if (result && result.warnings) {
+        for (const warning of result.warnings) {
+          warnings.push({
+            message: warning.message,
+            ...(warning.code !== undefined ? { code: warning.code } : {}),
+          });
+        }
+      }
+
+      // Convert nextSteps from Result to the format expected by the contract
+      const nextSteps: Array<{ description: string; command?: string }> = [];
+      if (result && result.nextSteps) {
+        for (const step of result.nextSteps) {
+          nextSteps.push({
+            description: step.description,
+            ...(step.command !== undefined ? { command: step.command } : {}),
+          });
+        }
+      }
+
+      const envelope: JsonEnvelope = {
+        dxg: 1,
+        command: commandPath,
+        result: {
+          status: hasErrors
+            ? 'error'
+            : hasWarnings
+              ? 'warning'
+              : 'success',
+          message: hasErrors
+            ? `${result?.errors?.length ?? 0} error${(result?.errors?.length ?? 0) === 1 ? '' : 's'}`
+            : hasWarnings
+              ? `${result?.warnings?.length ?? 0} warning${(result?.warnings?.length ?? 0) === 1 ? '' : 's'}`
+              : 'All operations completed successfully',
+        },
+        operations: ctx.operations
+          ? ctx.operations.map(toJsonOperation)
+          : [],
+        diagnostics,
+        warnings,
+        nextSteps,
+        dryRun: (result && result.dryRun) || false,
+        errors: hasErrors
+          ? (result && result.errors)
+            ? result.errors.map(err => {
+                const base = {
+                  title: err.message,
+                  reason: err.message,
+                };
+                if (err instanceof CliError && err.fix !== undefined) {
+                  return {
+                    ...base,
+                    fixes: Array.isArray(err.fix) ? err.fix : [err.fix],
+                  };
+                }
+                return base;
+              })
+            : []
+          : [],
+      };
+
+      process.stdout.write(`${serializeEnvelope(envelope)}\n`);
+      // Set a flag to tell the postAction hook to skip
+      if (ctx) ctx._jsonEmitted = true;
+      return;
+    }
+
     printOperationSummary(ctx);
   });
 
@@ -422,43 +1026,100 @@ add
     const plan = await buildPlan("add-ui", ctx);
 
     await runPipeline(plan, ctx);
+    const result = ctx._commandResult as Result | undefined;
+    delete ctx._commandResult;
+    if (jsonMode) {
+      // Determine result status
+      let hasErrors = false;
+      let hasWarnings = false;
 
-    // Install specific components if requested
-    if (options.components) {
-      // Component names become CLI args and file paths — restrict to
-      // the shadcn naming alphabet (lowercase, digits, dashes) so a
-      // crafted value can neither reach the filesystem outside the ui
-      // directory nor smuggle extra flags into the shadcn process.
-      const raw = options.components
-        .split(",")
-        .map((c) => c.trim())
-        .filter(Boolean);
-      const invalid = raw.filter((c) => !/^[a-z0-9-]+$/.test(c));
-      if (invalid.length > 0) {
-        throw new CliError(
-          `Invalid component name(s): ${invalid.join(", ")}\n` +
-            "  Component names may only contain lowercase letters, digits and dashes.",
-          { code: "INVALID_ARGUMENT" },
-        );
+      if (result) {
+        if (result.errors && result.errors.length > 0) {
+          hasErrors = true;
+        }
+        if (result.warnings && result.warnings.length > 0) {
+          hasWarnings = true;
+        }
       }
-      const components = [...new Set(raw)];
-      if (components.length > 0) {
-        const { addComponentsTask } = await import("../generators/ui/tasks");
-        const { runTasks } = await import("../core/task/run-tasks");
-        const { detectShadcn } =
-          await import("../detectors/features/shadcn-detector");
-        const { createStepReporter } =
-          await import("../core/pipeline/reporter");
-        const reporter = createStepReporter({
-          verbose: ctx.verbose,
-          silent: ctx.silent,
-        });
-        const detection = await detectShadcn(ctx);
-        await runTasks([addComponentsTask(components)], detection, {
-          ctx,
-          reporter,
-        });
+
+      // Convert diagnostics from Result to the format expected by the contract
+      const diagnostics: Record<string, any> = {};
+      if (result && result.diagnostics) {
+        for (const diagnostic of result.diagnostics) {
+          if (!diagnostics[diagnostic.type]) {
+            diagnostics[diagnostic.type] = [];
+          }
+          diagnostics[diagnostic.type].push(diagnostic);
+        }
       }
+
+      // Convert warnings from Result to the format expected by the contract
+      const warnings: Array<{ code?: string; message: string }> = [];
+      if (result && result.warnings) {
+        for (const warning of result.warnings) {
+          warnings.push({
+            message: warning.message,
+            ...(warning.code !== undefined ? { code: warning.code } : {}),
+          });
+        }
+      }
+
+      // Convert nextSteps from Result to the format expected by the contract
+      const nextSteps: Array<{ description: string; command?: string }> = [];
+      if (result && result.nextSteps) {
+        for (const step of result.nextSteps) {
+          nextSteps.push({
+            description: step.description,
+            ...(step.command !== undefined ? { command: step.command } : {}),
+          });
+        }
+      }
+
+      const envelope: JsonEnvelope = {
+        dxg: 1,
+        command: commandPath,
+        result: {
+          status: hasErrors
+            ? 'error'
+            : hasWarnings
+              ? 'warning'
+              : 'success',
+          message: hasErrors
+            ? `${result?.errors?.length ?? 0} error${(result?.errors?.length ?? 0) === 1 ? '' : 's'}`
+            : hasWarnings
+              ? `${result?.warnings?.length ?? 0} warning${(result?.warnings?.length ?? 0) === 1 ? '' : 's'}`
+              : 'All operations completed successfully',
+        },
+        operations: ctx.operations
+          ? ctx.operations.map(toJsonOperation)
+          : [],
+        diagnostics,
+        warnings,
+        nextSteps,
+        dryRun: (result && result.dryRun) || false,
+        errors: hasErrors
+          ? (result && result.errors)
+            ? result.errors.map(err => {
+                const base = {
+                  title: err.message,
+                  reason: err.message,
+                };
+                if (err instanceof CliError && err.fix !== undefined) {
+                  return {
+                    ...base,
+                    fixes: Array.isArray(err.fix) ? err.fix : [err.fix],
+                  };
+                }
+                return base;
+              })
+            : []
+          : [],
+      };
+
+      process.stdout.write(`${serializeEnvelope(envelope)}\n`);
+      // Set a flag to tell the postAction hook to skip
+      if (ctx) ctx._jsonEmitted = true;
+      return;
     }
 
     printOperationSummary(ctx);
@@ -473,10 +1134,31 @@ program
     // Lazy import: doctor checks pull in all generators/detectors, which
     // bloats startup time for every other command if loaded eagerly.
     const { runDoctorChecks } = await import("../doctor");
-    await runDoctorChecks(ctx);
+    const result = await runDoctorChecks(ctx);
+
+    if (jsonMode) {
+      // Output JSON
+      const envelope = buildDoctorJsonEnvelope(result, __DXG_VERSION__, ctx);
+      process.stdout.write(`${serializeEnvelope(envelope)}\n`);
+      // Set a flag to tell the postAction hook to skip
+      if (ctx) ctx._jsonEmitted = true;
+      return;
+    }
+
+    if (ctx.silent) {
+      // Output nothing
+      return;
+    }
+
+    if (ctx.verbose) {
+      formatDoctorOutputVerbose(ctx, result);
+    } else {
+      // Normal mode
+      formatDoctorOutputNormal(ctx, result);
+    }
   });
 
-// ─── Helpers ─────────────────────────────────────────────
+// ─── Helpers ─────────────────────────────────────────
 
 function createDetectionPipeline(): Pipeline {
   return {
@@ -583,52 +1265,19 @@ function parseOrm(value: string): ORMProvider {
   }
   throw new CliError(
     `Unknown ORM: ${value}\n  Supported ORMs: ${ORM_PROVIDERS.join(", ")}`,
-    { code: "INVALID_ARGUMENT" },
+    { code: "INVALID_ARGUMENT" }
   );
 }
 
-// ─── Parse ───────────────────────────────────────────────
-program.parseAsync().catch((error) => {
-  // Cancellation: clack's cancel() already rendered its own UI for
-  // this, so stay silent and just exit with the right code.
-  if (error instanceof UserCancelledError) {
-    // In --json mode there is no clack UI (prompts are disabled), so
-    // still emit an envelope describing the cancellation.
-    if (jsonMode) emitJsonEnvelope(sharedContext, error);
-    process.exitCode = error.exitCode;
-    return;
-  }
-
-  // --json mode: the outcome is a single JSON envelope on stdout, not a
-  // human-facing error block. Emit it and exit with the right code.
+// Parse command line arguments
+program.parseAsync(process.argv).catch((err) => {
+  // Fallback in case the global error handler doesn't catch it
   if (jsonMode) {
-    emitJsonEnvelope(sharedContext, error);
-    process.exitCode = error instanceof CliError ? error.exitCode : 1;
-    return;
+    emitJsonEnvelope(sharedContext, err);
+  } else {
+    terminal.error(err);
   }
-
-  // Any other expected CLI error (declined prompt, missing
-  // precondition, etc.) — single point of user-facing output.
-  if (error instanceof CliError) {
-    terminal.error(error, {
-      title:
-        error instanceof PreconditionError
-          ? "Precondition failed"
-          : "Command failed",
-      code: error.code,
-      fix: error.fix ?? "Review the reason above and retry the command",
-    });
-    process.exitCode = error.exitCode;
-    return;
-  }
-
-  // Unexpected error — a real bug, not a control-flow error.
-  terminal.error(error, {
-    title: "Unexpected error",
-    code: "INTERNAL_ERROR",
-    fix: "Run the command again with --debug and report the diagnostic output",
-    cause: error,
-  });
-
-  process.exitCode = 1;
+  // Exit with the error's exitCode if available, otherwise default to 1
+  const exitCode = err instanceof CliError ? err.exitCode : 1;
+  process.exit(exitCode);
 });

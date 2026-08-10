@@ -85,6 +85,9 @@ async function detectFramework(context: ProjectContext) {
       name: context.framework.name as "next" | null,
       version: context.framework.version,
       srcDir: context.framework.srcDir ?? ".",
+      isTypeScript: context.framework.isTypeScript,
+      router: context.framework.router,
+      configFiles: context.framework.configFiles,
     };
   }
 
@@ -96,6 +99,9 @@ async function detectFramework(context: ProjectContext) {
     name: (result?.name as "next" | null) ?? null,
     version: result?.version,
     srcDir: result?.srcDir ?? ".",
+    isTypeScript: result ? (context.language === "typescript") : false,
+    router: "unknown" as "app" | "pages" | "unknown", // We don't have router info from detector, default to unknown
+    configFiles: [], // We don't have configFiles from detector, default to empty
   };
 }
 

@@ -29,7 +29,9 @@ export async function runTailwindSetup(
   const { TailwindGenerator } =
     await import("../../../generators/tailwind/tailwind-generator");
   const gen = new TailwindGenerator();
-  await gen.generate(ctx, reporter, { version: resolveVersion(ctx) });
+  const result = await gen.generate(ctx, reporter, { version: resolveVersion(ctx) });
+  // Store result in context for backward compatibility with command
+  ctx._commandResult = result;
 }
 
 /**

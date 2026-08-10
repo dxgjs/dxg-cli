@@ -83,10 +83,17 @@ export async function installShadcnComponents(
 
   // Record skip operations for already-existing components
   for (const comp of existing) {
-    recordOperation(context, {
-      type: "skip",
-      description: `${comp} (shadcn/ui) already exists`,
-    });
+    if (context.mode === "dry-run") {
+      recordOperation(context, {
+        type: "skip",
+        description: `Would skip ${comp} (shadcn/ui)`,
+      });
+    } else {
+      recordOperation(context, {
+        type: "skip",
+        description: `${comp} (shadcn/ui) already exists`,
+      });
+    }
   }
 
   // If nothing is missing, skip the CLI call entirely
@@ -99,7 +106,7 @@ export async function installShadcnComponents(
   if (context.mode === "dry-run") {
     for (const comp of missing) {
       recordOperation(context, {
-        type: "skip",
+        type: "install",
         description: `Would install ${comp} (shadcn/ui)`,
       });
     }

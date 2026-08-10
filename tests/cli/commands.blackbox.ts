@@ -507,7 +507,7 @@ describe("UI generator operation sequences (characterization)", () => {
     expect(ops(result)).toEqual([
       ["skip", "Set up Tailwind CSS (--force not passed)"],
       ["skip", "shadcn/ui already exists"],
-      ["skip", "Would install button (shadcn/ui)"],
+      ["install", "Would install button (shadcn/ui)"],
     ]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildJsonEnvelope, toJsonError } from "./json-output";
+import { buildJsonEnvelope, toJsonError, type JsonEnvelope } from "./json-output";
 import { CliError } from "../core/errors";
 import type { PipelineOperation } from "../core/context/types";
 
@@ -11,7 +11,7 @@ function ctx(
 }
 
 describe("buildJsonEnvelope", () => {
-  it("marks a successful run as ok with its operations", () => {
+  it("marks a successful run as success with its operations", () => {
     const env = buildJsonEnvelope({
       command: "add auth",
       version: "1.2.3",
@@ -28,18 +28,21 @@ describe("buildJsonEnvelope", () => {
 
     expect(env.dxg).toBe(1);
     expect(env.command).toBe("add auth");
-    expect(env.ok).toBe(true);
-    expect(env.mode).toBe("live");
-    expect(env.version).toBe("1.2.3");
-    expect(env.error).toBeNull();
+    expect(env.result.status).toBe('success');
+    expect(env.result.message).toBeUndefined();
+    expect(env.dryRun).toBe(false);
+    expect(env.errors).toEqual([]);
     expect(env.operations).toEqual([
-      {
+      expect.objectContaining({
         type: "create",
-        description: "wrote auth config",
+        message: "wrote auth config",
         path: "app/api/auth/route.ts",
         step: "install-auth",
-      },
-      { type: "install", description: "installed better-auth" },
+      }),
+      expect.objectContaining({
+        type: "install",
+        message: "installed better-auth",
+      }),
     ]);
   });
 
@@ -49,11 +52,11 @@ describe("buildJsonEnvelope", () => {
       version: "1.0.0",
       context: ctx([], "dry-run"),
     });
-    expect(env.mode).toBe("dry-run");
+    expect(env.dryRun).toBe(true);
     expect(env.operations).toEqual([]);
   });
 
-  it("marks a failed run as not ok and includes the stable error code", () => {
+  it("marks a failed run as error and includes the error information", () => {
     const env = buildJsonEnvelope({
       command: "add auth",
       version: "1.0.0",
@@ -64,15 +67,18 @@ describe("buildJsonEnvelope", () => {
       }),
     });
 
-    expect(env.ok).toBe(false);
+    expect(env.result.status).toBe('error');
+    expect(env.result.message).toBe('Better Auth requires a database');
     // Operations performed before the failure are preserved.
     expect(env.operations).toHaveLength(1);
-    expect(env.error).toEqual({
-      code: "DEPENDENCY_REQUIRED",
-      kind: "user",
-      message: "Better Auth requires a database",
-      fix: ["Run `dxg add database` first"],
-    });
+    expect(env.errors).toEqual([
+      expect.objectContaining({
+        title: "Better Auth requires a database",
+        reason: "Better Auth requires a database",
+        code: "DEPENDENCY_REQUIRED",
+        fixes: ["Run `dxg add database` first"],
+      })
+    ]);
   });
 
   it("handles a null context (failure before detection completed)", () => {
@@ -82,8 +88,9 @@ describe("buildJsonEnvelope", () => {
       context: null,
       error: new Error("boom"),
     });
-    expect(env.ok).toBe(false);
-    expect(env.mode).toBe("live");
+    expect(env.result.status).toBe('error');
+    expect(env.result.message).toBe('boom');
+    expect(env.dryRun).toBe(false);
     expect(env.operations).toEqual([]);
   });
 
@@ -114,10 +121,22 @@ describe("buildJsonEnvelope", () => {
 
     // The out-of-scope base skip is gone; everything else survives.
     expect(env.operations).toEqual([
-      { type: "create", description: "wrote seed file" },
-      { type: "skip", description: "Schema verified" },
-      { type: "skip", description: "Kept existing config" },
-      { type: "skip", description: "legacy skip, no reason" },
+      expect.objectContaining({
+        type: "create",
+        message: "wrote seed file",
+      }),
+      expect.objectContaining({
+        type: "skip",
+        message: "Skipped: verified",
+      }),
+      expect.objectContaining({
+        type: "skip",
+        message: "Skipped: declined",
+      }),
+      expect.objectContaining({
+        type: "skip",
+        message: "Skipped: legacy skip, no reason",
+      }),
     ]);
   });
 });
@@ -126,18 +145,20 @@ describe("toJsonError", () => {
   it("classifies an unknown thrown value as an internal bug", () => {
     const err = toJsonError(new Error("kaboom"));
     expect(err).toEqual({
+      title: "Internal Error",
+      reason: "kaboom",
       code: "INTERNAL_ERROR",
-      kind: "bug",
-      message: "kaboom",
-      fix: [],
+      fixes: [],
     });
   });
 
-  it("preserves a CliError's code and kind", () => {
+  it("preserves a CliError's code and reason", () => {
     const err = toJsonError(
       new CliError("bad pm", { code: "PACKAGE_MANAGER_FAILED", kind: "environment" }),
     );
+    expect(err.title).toBe("bad pm");
+    expect(err.reason).toBe("bad pm");
     expect(err.code).toBe("PACKAGE_MANAGER_FAILED");
-    expect(err.kind).toBe("environment");
+    expect(err.fixes).toEqual([]);
   });
 });

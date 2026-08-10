@@ -36,6 +36,69 @@ describe("Terminal", () => {
     expect(output).not.toHaveBeenCalled();
   });
 
+  it("shows verbose output when verbose flag is set", () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const terminal = new Terminal();
+    terminal.configure({ verbose: true });
+
+    terminal.verbose("command details");
+    terminal.debug("internal details"); // Should not show in verbose-only mode
+
+    expect(output).toHaveBeenCalled();
+    const logCalls = output.mock.calls.map(([message]) =>
+      stripAnsi(String(message)),
+    );
+    expect(logCalls).toContain("  command details"); // Indented verbose output
+    expect(logCalls).not.toContain("  internal details"); // Debug should not show
+  });
+
+  it("shows both verbose and debug output when debug flag is set", () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const terminal = new Terminal();
+    terminal.configure({ debug: true });
+
+    terminal.verbose("command details");
+    terminal.debug("internal details", { secret: true });
+
+    expect(output).toHaveBeenCalled();
+    const logCalls = output.mock.calls.map(([message]) =>
+      stripAnsi(String(message)),
+    );
+    expect(logCalls).toContain("  command details"); // Verbose output shown
+    expect(logCalls).toContain("  internal details"); // Debug output shown
+  });
+
+  it("hides all output in silent mode", () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const terminal = new Terminal();
+    terminal.configure({ silent: true, verbose: true, debug: true });
+
+    terminal.success("Done");
+    terminal.info("Info");
+    terminal.warning("Warning");
+    terminal.verbose("Verbose details");
+    terminal.debug("Debug details");
+    terminal.section("Section title");
+    terminal.list(["Item 1", "Item 2"]);
+
+    expect(output).not.toHaveBeenCalled(); // No stdout output
+    // Note: errors still go to stderr, so we don't check error output here for these calls
+  });
+
+  it("shows errors in silent mode (to stderr)", () => {
+    const stdout = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const stderr = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const terminal = new Terminal();
+    terminal.configure({ silent: true });
+
+    terminal.error(new Error("Test error"));
+
+    expect(stdout).not.toHaveBeenCalled(); // No stdout
+    expect(stderr).toHaveBeenCalled(); // But stderr should have been called
+  });
+
   it("formats errors as title, reason and fix", () => {
     const output = vi
       .spyOn(console, "error")

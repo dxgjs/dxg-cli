@@ -64,7 +64,7 @@ export class Terminal {
   }
 
   isVerbose(): boolean {
-    return this.options.verbose || this.options.debug;
+    return this.options.verbose;
   }
 
   isDebug(): boolean {
@@ -90,7 +90,7 @@ export class Terminal {
   }
 
   error(error: unknown, details?: Partial<TerminalErrorDetails>): void {
-    if (this.options.silent) return;
+    // Note: we do NOT return early when silent; errors should still go to stderr
     const formatted = formatTerminalError(error, details);
 
     const heading = formatted.code
@@ -121,7 +121,7 @@ export class Terminal {
   }
 
   verbose(message: string): void {
-    if (!this.isVerbose() || this.options.silent) return;
+    if (!(this.options.verbose || this.options.debug) || this.options.silent) return;
     this.writer.stdout(pc.dim(`  ${formatTerminalMessage(message)}`));
   }
 

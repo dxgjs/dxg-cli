@@ -7,15 +7,20 @@
     "type": "git",
     "url": "git+https://github.com/dxgjs/dxg-cli.git"
   },
-  "bugs": "https://github.com/dxgjs/dxg-cli/issues",
+  "bugs": {
+    "url": "https://github.com/dxgjs/dxg-cli/issues"
+  },
   "homepage": "https://github.com/dxgjs/dxg-cli#readme",
   "license": "MIT",
-  "author": {
-    "name": "DXG"
-  },
+  "author": "DXG",
   "packageManager": "pnpm@10.34.5",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "keywords": [],
   "bin": {
-    "dxg": "./bin/index.js"
+    "dxg": "bin/index.js"
   },
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -80,6 +85,7 @@
     "@types/node": "^26.1.2",
     "eslint": "^10.5.0",
     "tsup": "^8.5.1",
+    "tsx": "^4.23.11",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.61.1",
     "vitest": "^4.1.9"

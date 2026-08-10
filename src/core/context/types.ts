@@ -2,6 +2,7 @@
 // The context is the central data structure passed through the entire pipeline
 
 import type { ValidatedDxgConfig } from "../../config/schema";
+import type { Result } from "../result";
 
 /**
  * Detected framework information
@@ -99,6 +100,12 @@ export interface ProjectContext {
    * where a hanging prompt would stall the pipeline.
    */
   noInteractive: boolean;
+
+  /** Flag to indicate JSON emission has occurred (to prevent duplicate emission) */
+  _jsonEmitted?: boolean;
+
+  /** Stores the Result from command execution for backward compatibility and JSON output */
+  _commandResult?: Result;
 }
 
 /**
